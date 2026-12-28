@@ -118,8 +118,12 @@ class Pages(browser.PageTest):
         self.row("light.cellar_lamp").click()
         self.set(light__cellar_lamp="on")
         self.assertEqual(self.state("light.cellar_lamp"), "On")
-        self.page.clock.run_for(30 * SECONDS)
-        self.assertEqual(self.state("light.cellar_lamp"), "On")   # the time limit was dropped
+        self.page.clock.run_for(7 * SECONDS)
+        self.row("light.cellar_lamp").click()
+        self.page.clock.run_for(5 * SECONDS)
+        self.assertEqual(self.state("light.cellar_lamp"), "Sending…")   # the first tap's time limit doesn't end the second
+        self.set(light__cellar_lamp="off")
+        self.assertEqual(self.state("light.cellar_lamp"), "Off")
 
         self.row("climate.attic_ac").click()
         self.page.clock.run_for(18 * SECONDS)
