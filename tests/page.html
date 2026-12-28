@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- Test page, served by tests/browser.py at http://gui.test/. fake_ha.js stands in for Home Assistant and its Scheduler. -->
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root { --primary-color: #1565c0; --text-primary-color: #fff; --primary-text-color: #1b1f24; --secondary-text-color: #5b6470;
+      --primary-background-color: #f3f5f8; --card-background-color: #fff; --divider-color: #dfe3e8; }
+    body { margin: 0; padding: 8px; background: var(--primary-background-color); font-family: sans-serif; }
+  </style>
+  <script src="fake_ha.js"></script>
+  <script type="module">
+    import * as discover from "../custom_components/switcher_home_trial/www/discover.js";
+    import * as schedules from "../custom_components/switcher_home_trial/www/schedules.js";
+    import "../custom_components/switcher_home_trial/www/home-cards.js";
+    window.P = { ...discover, ...schedules };
+  </script>
+</head>
+<body><div id="app"></div></body>
+</html>
