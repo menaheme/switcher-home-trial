@@ -1,0 +1,278 @@
+"""Tries the ACs in a running, new test Home Assistant that has the made-up Switcher (pack.py). Run it inside Home Assistant's container:
+
+    docker exec -i <container> python3 - < test_ha/try_acs.py
+
+It creates the first user, adds both integrations, and checks every IR code the made-up ACs received. Exits with 1 if a check failed.
+Never run it on a Home Assistant that controls a home.
+"""
+
+import asyncio
+import json
+import os
+import re
+import secrets
+import sys
+import time
+
+import aiohttp
+
+BASE = "http://127.0.0.1:8123"
+CONFIG = "/config"
+PRODUCT, SWITCHER = "switcher_home_trial", "switcher_kis"
+# The made-up Switcher's device IDs, by remote: ten lights come first, and three other devices before the last two ACs
+ID = {remote: f"fa{n:04x}" for n, remote in enumerate(
+    ["ELEC7001", "BUSH0001", "FUJI7001", "DAIK7001", "AUX07001", "KEREN", "FUJITSU_ASU18RLF_FL", "MITS7004", *[None] * 3, "ELEC7019", "ELEC7022"], 11)
+    if remote}
+UNUSABLE = {"BUSH0001": "ac_no_on", "KEREN": "ac_no_off", "FUJITSU_ASU18RLF_FL": "ac_no_off", "MITS7004": "ac_no_codes"}
+USABLE = [remote for remote in ID if remote not in UNUSABLE]
+COOLS_ONLY = "ELEC7019"
+failed = []
+
+
+def check(what, got, want=True):
+    good = got == want
+    print("ok    " if good else "FAILED", what, "" if good else f"\n         got  {got!r}\n         want {want!r}", flush=True)
+    if not good:
+        failed.append(what)
+
+
+async def until(what, test, seconds=120):
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            if result := await test():
+                return result
+        except aiohttp.ClientError:   # not started yet
+            pass
+        if time.monotonic() > end:
+            sys.exit(f"gave up waiting: {what}")
+        await asyncio.sleep(1)
+
+
+class HomeAssistant:
+    def __init__(self, session):
+        self.session, self.token = session, None
+
+    async def http(self, path, data=None, form=False, method=None):
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        body = {} if data is None else {"data" if form else "json": data}
+        async with self.session.request(method or ("GET" if data is None else "POST"), BASE + path, headers=headers, **body) as r:
+            if r.status >= 400:
+                return {"http_error": r.status, "text": await r.text()}
+            return await r.json()
+
+    async def ws(self, **command):
+        async with self.session.ws_connect(BASE + "/api/websocket", max_msg_size=0) as ws:
+            await ws.receive_json()
+            await ws.send_json({"type": "auth", "access_token": self.token})
+            await ws.receive_json()
+            await ws.send_json({"id": 1, **command})
+            answer = await ws.receive_json()
+            return answer["result"] if answer["success"] else {"error": answer["error"]["message"]}
+
+    async def call(self, action, entity_id=None, **data):
+        """The error's text, or None."""
+        domain, service = action.split(".")
+        target = {"target": {"entity_id": entity_id}} if entity_id else {}
+        return (await self.ws(type="call_service", domain=domain, service=service, service_data=data, **target)).get("error")
+
+    async def state(self, entity_id):
+        return await self.http(f"/api/states/{entity_id}")
+
+    async def running(self):
+        return (await self.http("/api/config")).get("state") == "RUNNING"
+
+    async def restart(self):
+        async def stopped():
+            try:
+                return not await self.running()
+            except aiohttp.ClientError:
+                return True
+
+        try:
+            await self.http("/api/services/homeassistant/restart", {})
+        except aiohttp.ClientError:   # it hangs up without an answer
+            pass
+        await until("the stop", stopped)
+        await until("the start", self.running)
+
+    async def errors(self):
+        """What Home Assistant logged as an error about this integration."""
+        return [e["message"] for e in await self.ws(type="system_log/list")
+                if e["level"] in ("ERROR", "CRITICAL") and PRODUCT in f"{e['name']} {e['source']} {e['exception']}"]
+
+    async def first_user(self):
+        client = BASE + "/"
+        await until("onboarding", lambda: self.http("/api/onboarding"))
+        user = {"client_id": client, "name": "Tester", "username": "tester", "password": secrets.token_urlsafe(18), "language": "en"}
+        code = (await self.http("/api/onboarding/users", user))["auth_code"]
+        tokens = await self.http("/auth/token", {"client_id": client, "grant_type": "authorization_code", "code": code}, form=True)
+        self.token = tokens["access_token"]
+        for step in ("core_config", "analytics"):
+            await self.http(f"/api/onboarding/{step}", {})
+        await self.http("/api/onboarding/integration", {"client_id": client, "redirect_uri": client})
+
+    async def add(self, integration):
+        flow = await self.http("/api/config/config_entries/flow", {"handler": integration})
+        if flow.get("type") == "form":
+            flow = await self.http(f"/api/config/config_entries/flow/{flow['flow_id']}", {})
+        check(f"{integration} is added", flow.get("type"), "create_entry")
+
+    async def options(self, *answers):
+        """Opens the options, gives these answers in turn, and returns the last step."""
+        entry = next(e for e in await self.ws(type="config_entries/get") if e["domain"] == PRODUCT)
+        step = await self.http("/api/config/config_entries/options/flow", {"handler": entry["entry_id"]})
+        flow = f"/api/config/config_entries/options/flow/{step['flow_id']}"
+        for answer in answers:
+            step = await self.http(flow, answer)
+        if "http_error" in step or step["type"] == "form":
+            await self.http(flow, method="DELETE")
+        return step
+
+
+class Acs:
+    def __init__(self, ha):
+        self.ha, self.switch, self.climate, self.season = ha, {}, {}, None
+
+    async def find(self):
+        entities = await self.ha.ws(type="config/entity_registry/list")
+        by_id = {e["unique_id"]: e["entity_id"] for e in entities if e["platform"] == PRODUCT}
+        self.switch = {remote: by_id[i] for remote, i in ID.items() if i in by_id}
+        self.climate = {remote: e["entity_id"] for remote, i in ID.items() for e in entities
+                        if e["platform"] == SWITCHER and e["entity_id"].startswith("climate.") and e["unique_id"].startswith(f"{i}-")}
+        self.season = next((e for e in by_id.values() if e.startswith("select.")), None)
+        return len(self.switch) == len(USABLE) and self.season and (await self.ha.state(self.season))["state"] in ("cool", "heat")
+
+    def received(self):
+        """Every IR code so far: (remote, its names in the remote's codes)."""
+        path = os.path.join(CONFIG, "made_up_switcher.jsonl")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as file:
+            lines = [json.loads(line) for line in file]
+        remote = {i: r for r, i in ID.items()}
+        return [(remote[e["id"]], e["keys"]) for e in lines if e["what"] == "ir"]
+
+    async def codes(self, what, action, entity_id, want, error=None, **data):
+        """Calls the action and checks the codes that arrived ({remote: name without on_}), and the error. One code each; "off" is sent twice."""
+        before = len(self.received())
+        text = await self.ha.call(action, entity_id, **data)
+        await asyncio.sleep(1.5)
+        new = self.received()[before:]
+        got = {}
+        for remote, keys in new:
+            names = {re.sub("^on_", "", key) for key in keys}
+            got.setdefault(remote, []).append(want.get(remote) if want.get(remote) in names else sorted(names))
+        check(what, got, {remote: [name] * (2 if name == "off" else 1) for remote, name in want.items()})
+        if error:
+            check(f"{what}: says why", bool(text and error in text) or text, True)
+        else:
+            check(f"{what}: no error", text, None)
+
+    async def on_means(self, remote):
+        attributes = (await self.ha.state(self.switch[remote]))["attributes"]
+        return tuple(attributes.get(f"on_{key}") for key in ("mode", "temperature", "fan"))
+
+
+async def main():
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=90)) as session:
+        ha = HomeAssistant(session)
+        acs = Acs(ha)
+        await ha.first_user()
+        await until("the start", ha.running)
+        await ha.add(SWITCHER)
+        await ha.add(PRODUCT)
+        await until("the AC switches", acs.find, 30)
+        check("a switch for each AC that can be controlled", sorted(acs.switch), sorted(USABLE))
+        await repairs(ha, "a repair issue for each AC that can't")
+        await one_ac(acs)
+        await season(ha, acs)
+        await settings(ha, acs)
+        group = await groups(ha, acs)
+
+        await ha.call("select.select_option", acs.season, option="heat")
+        check("no errors in the log", await ha.errors(), [])
+        await ha.restart()
+        await until("the AC switches after a restart", acs.find, 60)
+        check("the season survives a restart", (await ha.state(acs.season))["state"], "heat")
+        check("an AC's settings survive a restart", await acs.on_means("ELEC7001"), ("heat", 21, "low"))
+        await repairs(ha, "the repair issues are there after a restart")
+        await acs.codes("the group after a restart", "switch.turn_on", group, {"ELEC7001": "ah21_f1", "FUJI7001": "ah23_f0", "ELEC7022": "ah23_f0"})
+        await acs.codes("the group goes off", "switch.turn_off", group, {"ELEC7001": "off", "FUJI7001": "off", "ELEC7022": "off"})
+
+        check("no errors in the log after a restart", await ha.errors(), [])
+
+
+async def repairs(ha, what):
+    issues = (await ha.ws(type="repairs/list_issues"))["issues"]
+    got = {i["issue_id"]: (i["translation_key"], i["translation_placeholders"]["remote"]) for i in issues if i["domain"] == PRODUCT}
+    check(what, got, {f"ac-{ID[remote]}": (key, remote) for remote, key in UNUSABLE.items()})
+
+
+async def one_ac(acs):
+    for remote, switch in acs.switch.items():
+        check(f"{remote}: what on means", await acs.on_means(remote), ("cool", 24, "auto"))
+        await acs.codes(f"{remote} on", "switch.turn_on", switch, {remote: "ar24_f0"})
+        check(f"{remote} is on", (await acs.ha.state(switch))["state"], "on")
+        await acs.codes(f"{remote} off", "switch.turn_off", switch, {remote: "off"})
+        check(f"{remote} is off", (await acs.ha.state(switch))["state"], "off")
+    ac, action = acs.switch["ELEC7001"], f"{PRODUCT}.turn_on_with"
+    await acs.codes("on with settings", action, ac, {"ELEC7001": "ah22_f1"}, mode="heat", temperature=22, fan="low")
+    await acs.codes("changed while on", action, ac, {"ELEC7001": "ar20_f0"}, temperature=20)
+    await acs.codes("a temperature in dry is refused", action, ac, {}, "no temperature", mode="dry", temperature=24)
+    await acs.codes("40 degrees are refused", action, ac, {}, "temperature", temperature=40)
+    await acs.codes("heating with an AC that only cools is refused", action, acs.switch[COOLS_ONLY], {}, "no codes for heat", mode="heat")
+    await acs.codes("off again", "switch.turn_off", ac, {"ELEC7001": "off"})
+
+
+async def season(ha, acs):
+    await acs.codes("the season sends nothing", "select.select_option", acs.season, {}, option="heat")
+    check("the season is heating", (await ha.state(acs.season))["state"], "heat")
+    check("on means heating", await acs.on_means("FUJI7001"), ("heat", 23, "auto"))
+    await acs.codes("on in the heating season", "switch.turn_on", acs.switch["FUJI7001"], {"FUJI7001": "ah23_f0"})
+    await acs.codes("off in the heating season", "switch.turn_off", acs.switch["FUJI7001"], {"FUJI7001": "off"})
+    check("an AC that only cools has no on in it", await acs.on_means(COOLS_ONLY), (None, None, None))
+    await acs.codes("and isn't turned on", "switch.turn_on", acs.switch[COOLS_ONLY], {}, "no codes for heat")
+    await ha.call("select.select_option", acs.season, option="cool")
+
+
+async def settings(ha, acs):
+    menu = {"next_step_id": "ac"}
+    step = await ha.options(menu)
+    listed = {o["value"] for o in step["data_schema"][0]["selector"]["select"]["options"]}
+    check("the form lists the ACs that can be controlled", listed, {ID[remote] for remote in USABLE})
+    step = await ha.options(menu, {"ac": ID[COOLS_ONLY]})
+    check("a form without heating", "heat" in {f["name"] for f in step["data_schema"]}, False)
+    step = await ha.options(menu, {"ac": ID["ELEC7001"]})
+    fields = {f["name"]: f.get("default") for f in step["data_schema"]}
+    check("the form's values", {k: fields.get(k) for k in ("mode", "cool", "heat", "fan")}, {"mode": "season", "cool": 24, "heat": 23, "fan": "auto"})
+    chosen = {**fields, "cool": 26, "heat": 21, "fan": "low"}
+    step = await ha.options(menu, {"ac": ID["ELEC7001"]}, chosen)
+    check("the settings are saved", step.get("type"), "create_entry")
+    await asyncio.sleep(3)   # it reloads
+    await until("the AC switches after a reload", acs.find, 30)
+    check("what on means now", await acs.on_means("ELEC7001"), ("cool", 26, "low"))
+    check("another AC keeps its own", await acs.on_means("FUJI7001"), ("cool", 24, "auto"))
+    await acs.codes("on with its own settings", "switch.turn_on", acs.switch["ELEC7001"], {"ELEC7001": "ar26_f1"})
+    await acs.codes("and off", "switch.turn_off", acs.switch["ELEC7001"], {"ELEC7001": "off"})
+
+
+async def groups(ha, acs):
+    menu, members = {"next_step_id": "group"}, [acs.climate[remote] for remote in ("ELEC7001", "FUJI7001", "ELEC7022")]
+    step = await ha.options(menu, {"name": "Upstairs", "entity_id": [*members, acs.climate["KEREN"]]})
+    check("a group doesn't take an AC that can't be controlled", step.get("http_error"), 400)
+    step = await ha.options(menu, {"name": "Upstairs", "entity_id": members})
+    check("the group is saved", step.get("type"), "create_entry")
+    await asyncio.sleep(3)
+    await until("the AC switches after a reload", acs.find, 30)
+    group = next(s["entity_id"] for s in await ha.http("/api/states") if s["attributes"].get("entity_id") == members)
+    await acs.codes("the group: each its own settings", "switch.turn_on", group, {"ELEC7001": "ar26_f1", "FUJI7001": "ar24_f0", "ELEC7022": "ar24_f0"})
+    await acs.codes("the group with settings", f"{PRODUCT}.turn_on_with", group, {"ELEC7001": "ah21_f3", "FUJI7001": "ah21_f3", "ELEC7022": "ah21_f3"},
+                    mode="heat", temperature=21, fan="high")
+    await acs.codes("the group off", "switch.turn_off", group, {"ELEC7001": "off", "FUJI7001": "off", "ELEC7022": "off"})
+    return group
+
+
+asyncio.run(main())
+print(f"{len(failed)} failed")
+sys.exit(bool(failed))

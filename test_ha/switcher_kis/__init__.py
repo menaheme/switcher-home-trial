@@ -35,8 +35,9 @@ PORTS = (9957, 10000)
 REPORT_EVERY = timedelta(seconds=5)
 FLIP_AFTER_S = 0.4
 LOG = "made_up_switcher.jsonl"
-# Three toggle remotes with an "off" code, two plain ones, two without an "off" code, and one without any code.
+# Three toggle remotes with an "off" code (BUSH0001 lacks codes to turn on), two plain ones, two without an "off" code, and one without any code.
 REMOTES = ["ELEC7001", "BUSH0001", "FUJI7001", "DAIK7001", "AUX07001", "KEREN", "FUJITSU_ASU18RLF_FL", "MITS7004"]
+MORE_REMOTES = ["ELEC7019", "ELEC7022"]   # only cools; sends the swing as a code of its own
 IR_KEY = re.compile(r"(?:on_)?(aa|ad|aw|ar|ah)(\d\d)?(?:_f(\d))?(_d1)?$")
 MODES = {"aa": ThermostatMode.AUTO, "ad": ThermostatMode.DRY, "aw": ThermostatMode.FAN, "ar": ThermostatMode.COOL, "ah": ThermostatMode.HEAT}
 
@@ -82,16 +83,21 @@ def made_up_devices():
         return {"device_type": kind, "device_state": DeviceState.OFF, "device_id": f"fa{count:04x}", "device_key": f"{count:02x}",
                 "ip_address": ADDRESS, "mac_address": f"02:00:00:00:00:{count:02X}", "name": name, "token_needed": kind.token_needed}
 
+    def breeze(remote, room):
+        return SwitcherThermostat(**base(DeviceType.BREEZE, f"מזגן {room}"), mode=ThermostatMode.COOL, temperature=21.5, target_temperature=24,
+                                  fan_level=ThermostatFanLevel.AUTO, swing=ThermostatSwing.OFF, remote_id=remote), room
+
     for _, room, _ in ROOMS:
         yield SwitcherLight(**base(DeviceType.LIGHT_SL01, f"מנורה {room}"), light=[DeviceState.OFF]), room
     for remote, (_, room, _) in zip(REMOTES, ROOMS):
-        yield SwitcherThermostat(**base(DeviceType.BREEZE, f"מזגן {room}"), mode=ThermostatMode.COOL, temperature=21.5, target_temperature=24,
-                                 fan_level=ThermostatFanLevel.AUTO, swing=ThermostatSwing.OFF, remote_id=remote), room
+        yield breeze(remote, room)
     yield SwitcherWaterHeater(**base(DeviceType.TOUCH, "דוד"), power_consumption=0, electric_current=0.0, remaining_time="00:00:00",
                               auto_shutdown="03:00:00"), "מרתף"
     yield SwitcherPowerPlug(**base(DeviceType.POWER_PLUG, "שקע"), power_consumption=0, electric_current=0.0), "חדר כביסה"
     yield SwitcherSingleShutterDualLight(**base(DeviceType.RUNNER_S11, "תריס"), position=[0], direction=[ShutterDirection.SHUTTER_STOP],
                                          child_lock=[ShutterChildLock.OFF], light=[DeviceState.OFF, DeviceState.OFF]), "סטודיו"
+    for remote, (_, room, _) in zip(MORE_REMOTES, ROOMS[len(REMOTES):]):
+        yield breeze(remote, room)
 
 
 class Home:

@@ -80,6 +80,15 @@ class On(unittest.TestCase):
         self.assertTrue(events(b, "code")[0][1].endswith("on_ar24_f0_d1"))
         self.assertIs(b.state["swing"], F.ThermostatSwing.ON)
 
+    def test_no_second_code_for_the_swing(self):
+        """Such a remote sends the swing as a code of its own, even "off"."""
+        b = F.Breeze()
+        remote = F.make_remote()
+        remote.separated_swing_command = True
+        run(A.turn_on, b, self.preset(), remote=remote)
+        self.assertEqual([d for _, d in events(b, "code")],
+                         [f"library state=on mode=cool target_temp=24 fan_level=auto -> {F.ON_AR24_F0}"])
+
     def test_fan_and_dry_from_off(self):
         for mode, bits in (("FAN", A.FUJITSU_FAN), ("DRY", A.FUJITSU_DRY)):
             for fan in F.ThermostatFanLevel:
@@ -109,6 +118,49 @@ class On(unittest.TestCase):
         for temperature in (15, 31):
             with self.assertRaises(ValueError):
                 self.preset(temperature=temperature)
+
+
+class Codes(unittest.TestCase):
+    """What a remote can do, from its codes only. The library drops what it has no code for without an error."""
+
+    COOL, HEAT, FAN = F.ThermostatMode.COOL, F.ThermostatMode.HEAT, F.ThermostatMode.FAN
+    AUTO, LOW, HIGH = F.ThermostatFanLevel.AUTO, F.ThermostatFanLevel.LOW, F.ThermostatFanLevel.HIGH
+
+    def test_a_whole_remote(self):
+        for toggle in (False, True):
+            has = A.choices(F.remote_with(*F.codes("ar", range(17, 31)), *F.codes("aw", swings=("",)), toggle=toggle))
+            self.assertEqual(has, {self.COOL: A.Choices(tuple(range(17, 31)), tuple(F.ThermostatFanLevel), True),
+                                   self.FAN: A.Choices((), tuple(F.ThermostatFanLevel), False)})
+
+    def test_a_toggle_remote_needs_both_codes(self):
+        for missing in ("ar24_f0", "on_ar24_f0"):
+            remote = F.remote_with(*F.codes("ar", (23, 24)), toggle=True)
+            del remote._ir_wave_map[missing]
+            self.assertFalse(A.can_send(remote, A.Preset(self.COOL, 24, self.AUTO)))
+            self.assertTrue(A.can_send(remote, A.Preset(self.COOL, 23, self.AUTO)))
+            self.assertTrue(A.can_send(remote, A.Preset(self.COOL, 24, self.LOW)))
+
+    def test_codes_without_a_fan_speed(self):
+        remote = F.remote_with(*F.codes("ar", (24,), fans=("",)))
+        self.assertEqual(A.choices(remote), {self.COOL: A.Choices((24,), (self.AUTO,), True)})
+        self.assertFalse(A.can_send(remote, A.Preset(self.COOL, 24, self.HIGH)))
+        remote = F.remote_with(*F.codes("ar", (24,), fans=("", "_f1")))   # what the first does to the fan isn't known
+        self.assertEqual(A.choices(remote)[self.COOL].fans, (self.LOW,))
+
+    def test_swing(self):
+        remote = F.remote_with(*F.codes("ar", (24,), swings=("",)), "FUN_d1", "FUN_d0", separate_swing=True)
+        self.assertTrue(A.can_send(remote, A.Preset(self.COOL, 24, self.AUTO)))
+        self.assertFalse(A.can_send(remote, A.Preset(self.COOL, 24, self.AUTO, swing=True)))
+        self.assertFalse(A.choices(remote)[self.COOL].swing)
+
+    def test_unusable(self):
+        self.assertEqual(A.why_unusable(None), "no_codes")
+        self.assertEqual(A.why_unusable(F.make_remote(off=False)), "no_off")
+        self.assertEqual(A.why_unusable(F.remote_with("on", "on_ar24_f0")), "no_on")
+        self.assertIsNone(A.why_unusable(F.make_remote()))
+
+    def test_repaired_codes_count(self):
+        self.assertIn(self.FAN, A.choices(F.make_remote(aw_f1={"Para": "X", "HexCode": "aw_f1"})))
 
 
 class FixedRemote(unittest.TestCase):

@@ -7,10 +7,77 @@
   "options": {
     "step": {
       "init": {
+        "title": "Switcher home",
+        "menu_options": { "ac": "What \"on\" means for an AC", "group": "AC groups" }
+      },
+      "ac": {
+        "title": "Which AC?",
+        "description": "Only ACs that are connected now are listed.",
+        "data": { "ac": "AC" }
+      },
+      "ac_settings": {
+        "title": "{name}",
+        "description": "What is sent when this AC is turned on. Only what its remote can do is shown.",
+        "data": {
+          "mode": "Mode",
+          "cool": "Temperature when cooling",
+          "heat": "Temperature when heating",
+          "fan": "Fan",
+          "swing": "Swing"
+        },
+        "data_description": {
+          "mode": "By season: cooling or heating, by the one choice for the whole home."
+        }
+      },
+      "group": {
         "title": "AC group",
         "description": "Adds a group, or replaces the one with this name. Leave the ACs empty to remove it.",
         "data": { "name": "Name", "entity_id": "ACs" }
       }
+    },
+    "error": { "no_code": "This AC's remote can't send that together with the other choices." },
+    "abort": {
+      "no_acs": "No AC that can be controlled is connected now.",
+      "not_loaded": "The integration isn't running. Reload it and try again."
+    }
+  },
+  "entity": {
+    "select": {
+      "season": { "name": "AC season", "state": { "cool": "Cooling", "heat": "Heating" } }
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": { "season": "By season", "cool": "Cool", "heat": "Heat", "auto": "Auto", "dry": "Dry", "fan": "Fan only" }
+    },
+    "fan": {
+      "options": { "auto": "Auto", "low": "Low", "medium": "Medium", "high": "High" }
+    }
+  },
+  "services": {
+    "turn_on_with": {
+      "name": "Turn on with",
+      "description": "Turns an AC or a group on with these settings, this time only. What is left out is each AC's own setting.",
+      "fields": {
+        "mode": { "name": "Mode", "description": "What the AC does." },
+        "temperature": { "name": "Temperature", "description": "Only for cooling and heating." },
+        "fan": { "name": "Fan", "description": "The fan's speed." },
+        "swing": { "name": "Swing", "description": "Whether the louvres move." }
+      }
+    }
+  },
+  "issues": {
+    "ac_no_codes": {
+      "title": "{name} can't be controlled",
+      "description": "The Switcher library has no codes for this AC's remote ({remote}). The AC got no switch. The Switcher app isn't affected."
+    },
+    "ac_no_off": {
+      "title": "{name} can't be controlled",
+      "description": "The Switcher library has no code that is sure to turn this AC off (remote {remote}). It got no switch, because it could be left on. The Switcher app isn't affected."
+    },
+    "ac_no_on": {
+      "title": "{name} can't be controlled",
+      "description": "The Switcher library lacks the codes that turn this AC on (remote {remote}). It got no switch. The Switcher app isn't affected."
     }
   }
 }

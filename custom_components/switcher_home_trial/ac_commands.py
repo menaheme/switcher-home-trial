@@ -9,6 +9,10 @@ Works around, in aioswitcher and the Breeze:
 3. The Breeze flips its stored power on every off code of a toggle remote, up to about 2.3 s later and over
    anything written meanwhile. turn_off waits for the flip and then writes "off".
 4. Some power-on codes labelled "dry" really start "fan only", and the "fan" ones are missing (fixed_remote).
+5. When a remote has no code for what is asked, the library leaves out the swing, then the fan speed, then the
+   temperature, without an error. can_send says whether a code holds the whole preset; choices and why_unusable
+   say what a remote can do. All three only look at the code database.
+6. For a few remotes the library sends the swing as a second code, even to say "off". turn_on asks for none there.
 
 After each command the Breeze's stored state is set to what was sent (no IR), read back, and retried.
 
@@ -24,7 +28,7 @@ from dataclasses import dataclass
 
 from aioswitcher.api import SwitcherApi, packets
 from aioswitcher.api.messages import SwitcherBaseResponse
-from aioswitcher.api.remotes import SwitcherBreezeCommand
+from aioswitcher.api.remotes import FAN_LEVEL_TO_COMMAND, MODE_TO_COMMAND, SwitcherBreezeCommand
 from aioswitcher.device import DeviceState, ThermostatFanLevel, ThermostatMode, ThermostatSwing
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,6 +40,7 @@ FLIP_POLL_S = 0.2
 STATE_ATTEMPTS = 3
 STATE_SETTLE_S = 2
 MIN_TEMP, MAX_TEMP = 16, 30
+TEMPERATURE_MODES = (ThermostatMode.COOL, ThermostatMode.HEAT)   # the library ignores the temperature in the others
 
 FUJITSU_HEADER = bytes.fromhex("1463001010fe0930")   # bytes 0-7 of a full-state frame, bits un-reversed
 FUJITSU_FAN, FUJITSU_DRY = 3, 2                       # mode = low 3 bits of byte 9
@@ -57,6 +62,15 @@ class Preset:
             raise ValueError(f"temperature must be between {MIN_TEMP} and {MAX_TEMP}")
 
 
+@dataclass(frozen=True)
+class Choices:
+    """What a remote has codes for in one mode."""
+
+    temperatures: tuple   # none in a mode without a temperature
+    fans: tuple           # only AUTO when the AC has no choice of fan speed
+    swing: bool
+
+
 async def turn_on(device, remote, preset: Preset) -> int:
     """Send the preset. Returns how many writes the stored state needed."""
     want = {
@@ -67,8 +81,9 @@ async def turn_on(device, remote, preset: Preset) -> int:
         "swing": ThermostatSwing.ON if preset.swing else ThermostatSwing.OFF,
     }
     remote = fixed_remote(remote)
+    asked = {k: v for k, v in want.items() if k != "swing" or not remote.separated_swing_command}
     async with _connect(device) as api:
-        response = await _library_command(api, remote, **want)
+        response = await _library_command(api, remote, **asked)
         if not response.successful:
             raise AcCommandError("device rejected the on command")
         return await _store_state(api, remote, want)
@@ -85,6 +100,49 @@ async def turn_off(device, remote) -> int:
         else:
             await _send_off_codes(api, device, remote, want)
         return await _store_state(api, remote, want)
+
+
+def choices(remote) -> dict:
+    """{mode: Choices} for the modes that can be sent whole. A toggle remote needs each code twice: the Breeze sends one
+    when it believes the AC is off, and another when it believes it is on."""
+    remote = fixed_remote(remote)
+    found = {}
+    for mode in ThermostatMode:
+        temperatures = range(MIN_TEMP, MAX_TEMP + 1) if mode in TEMPERATURE_MODES else (MIN_TEMP,)
+        sent = [(t, fan) for t in temperatures for fan in ThermostatFanLevel if _has_code(remote, Preset(mode, t, fan))]
+        if sent:
+            found[mode] = Choices(
+                tuple(t for t in temperatures if mode in TEMPERATURE_MODES and any(t == s for s, _ in sent)),
+                tuple(fan for fan in ThermostatFanLevel if any(fan is s for _, s in sent)),
+                any(_has_code(remote, Preset(mode, t, fan, swing=True)) for t, fan in sent))
+    return found
+
+
+def can_send(remote, preset: Preset) -> bool:
+    """Whether one code holds the whole preset, whatever the Breeze believes about the AC."""
+    return _has_code(fixed_remote(remote), preset)
+
+
+def why_unusable(remote) -> str | None:
+    """None if the AC can be turned on and off, else "no_codes", "no_off" or "no_on"."""
+    if remote is None:
+        return "no_codes"
+    if "off" not in remote._ir_wave_map:   # the library's own way of turning off can turn the AC on
+        return "no_off"
+    return None if choices(remote) else "no_on"
+
+
+def _has_code(remote, preset) -> bool:
+    codes = remote._ir_wave_map
+    if preset.swing and remote.separated_swing_command:
+        return False
+    key = MODE_TO_COMMAND[preset.mode] + (str(preset.temperature) if preset.mode in TEMPERATURE_MODES else "")
+    if any(f"{key}_{fan}" in codes for fan in FAN_LEVEL_TO_COMMAND.values()):
+        key += f"_{FAN_LEVEL_TO_COMMAND[preset.fan]}"
+    elif preset.fan is not ThermostatFanLevel.AUTO:
+        return False
+    key += "_d1" if preset.swing else ""
+    return key in codes and (not remote.on_off_type or f"on_{key}" in codes)
 
 
 def _connect(device) -> SwitcherApi:

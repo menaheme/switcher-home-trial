@@ -22,6 +22,17 @@ jobs:
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install --quiet playwright==1.65.2
           /tmp/venv/bin/python -m playwright install --with-deps chromium
           /tmp/venv/bin/python -m unittest discover -s tests -v
+      - name: ACs in a real Home Assistant, without a network
+        env:
+          IMAGE: ghcr.io/home-assistant/home-assistant:2026.12.4   # aioswitcher is the one test_ha/switcher_kis/manifest.json names
+        run: |
+          mkdir /tmp/config && python3 test_ha/pack.py | tar -x -C /tmp/config
+          printf 'frontend:\nconfig:\nrepairs:\nsystem_log:\n' > /tmp/config/configuration.yaml
+          docker create --name ha --network none -v /tmp/config:/config "$IMAGE"
+          docker cp ha:/usr/src/homeassistant/homeassistant/components/switcher_kis /tmp/built_in
+          cp -r /tmp/built_in/translations /tmp/built_in/icons.json /tmp/built_in/services.yaml /tmp/config/custom_components/switcher_kis/
+          docker start ha
+          docker exec -i ha python3 - < test_ha/try_acs.py || { docker logs ha 2>&1 | tail -100; exit 1; }
 
   gitleaks:
     runs-on: ubuntu-latest

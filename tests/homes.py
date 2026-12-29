@@ -88,6 +88,7 @@ def big(language="he"):
     home.group("light.all_lamps", "group", home.t("כל המנורות", "All lamps"), lights)
     home.group("switch.upper_acs", PRODUCT, home.t("מזגנים למעלה", "Upper ACs"), acs[:3])
     home.group("switch.lower_acs", PRODUCT, home.t("מזגנים למטה", "Lower ACs"), acs[3:7])
+    home.entity("select.season", PRODUCT, "cool", "AC season")
     home.device("heater", "Switcher Touch", "cellar")
     home.entity("switch.heater", SWITCHER, "off", home.t("דוד", "Boiler"), device="heater")
     home.device("iron", "Switcher Power Plug", "laundry")

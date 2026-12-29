@@ -1,11 +1,12 @@
 // What a home has, read from Home Assistant's own areas, devices and entities. No list of rooms or devices here.
 //
-// discover(hass) -> { rooms: [{ id, name, items }], whole: [item] }
+// discover(hass) -> { rooms: [{ id, name, items }], whole: [item], season }
 //   item: { id, kind, name, area, entity, members? }
 //     id      what the page shows and lists it by
 //     entity  what a tap switches; null when it can't be switched yet (an AC that isn't set up)
 //     kind    "light" | "light_group" | "ac" | "ac_group" | "boiler" | "plug" | "cover"
 //   whole: groups that belong to no room. A room of null holds the devices that have no area yet, and comes last.
+//   season: the product's choice of cooling or heating for all ACs, or null when no AC is set up
 //
 // Left out: hidden entities, and those with a category (a child lock, a diagnostic sensor). So a wall switch that only
 // repeats another light is left out by hiding it in Home Assistant.
@@ -62,5 +63,6 @@ export function discover(hass) {
   const rooms = [...areas, null]
     .map((id) => ({ id, name: id ? hass.areas[id].name : null, items: items.filter((i) => room(i) === id && (id || !isGroup(i))) }))
     .filter((r) => r.items.length);
-  return { rooms, whole: items.filter((i) => isGroup(i) && !room(i)) };
+  const season = items.some((i) => i.kind === "ac" && i.entity) && of(PRODUCT, "select")[0]?.entity_id;
+  return { rooms, whole: items.filter((i) => isGroup(i) && !room(i)), season: season || null };
 }

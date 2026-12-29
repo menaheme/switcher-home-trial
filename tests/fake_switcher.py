@@ -1,12 +1,13 @@
 """A made-up Breeze, a stand-in for aioswitcher, and a clock that doesn't wait. Nothing here uses the network.
 
-The stand-in has only the parts of aioswitcher that ac_commands.py uses. It isn't the library: how the real one
+The stand-in has only the parts of aioswitcher that ac_commands.py and ac_settings.py use. It isn't the library: how the real one
 builds packets and picks codes is checked only when the real one is installed.
 FakeApi writes everything it is asked to do to breeze.trace as (seconds, what, details).
 """
 
 import asyncio
 import enum
+import importlib
 import importlib.util
 import sys
 import time
@@ -175,7 +176,7 @@ def pick_code(remote, now, want):
         return "library's own off"
     mode, fan = want["mode"], want["fan_level"].code
     temp = "" if mode in (ThermostatMode.FAN, ThermostatMode.DRY) else want["target_temp"]
-    swing = "_d1" if want["swing"] is ThermostatSwing.ON else ""
+    swing = "_d1" if want.get("swing") is ThermostatSwing.ON else ""
     key = f"{'on_' if now is DeviceState.OFF else ''}{mode.code}{temp}_f{fan}{swing}"
     return remote._ir_wave_map[key]["HexCode"]
 
@@ -189,7 +190,18 @@ def make_remote(off=True, **extra):
     for name, code in [("ad_f0", AD_F0), ("aw_f0", AW_F0), ("on_ar24_f0", ON_AR24_F0)] + [("off", OFF)] * off:
         codes[name] = {"Para": PARA, "HexCode": code}
     codes.update(extra)
-    return types.SimpleNamespace(_ir_wave_map=codes)
+    return types.SimpleNamespace(_ir_wave_map=codes, on_off_type=True, separated_swing_command=False)
+
+
+def remote_with(*names, toggle=False, separate_swing=False):
+    """A made-up remote with an off code and these codes. A toggle remote gets each of them twice, as in the database."""
+    names = ["off", *names, *(f"on_{name}" for name in names if toggle)]
+    return types.SimpleNamespace(_ir_wave_map={name: {"Para": PARA, "HexCode": name} for name in names},
+                                 on_off_type=toggle, separated_swing_command=separate_swing)
+
+
+def codes(mode, temperatures=("",), fans=("_f0", "_f1", "_f2", "_f3"), swings=("", "_d1")):
+    return [f"{mode}{t}{fan}{swing}" for t in temperatures for fan in fans for swing in swings]
 
 
 def library():
@@ -201,6 +213,8 @@ def library():
     mods["aioswitcher.api.messages"].SwitcherBaseResponse = lambda response: response
     mods["aioswitcher.api.remotes"].SwitcherBreezeCommand = SwitcherBreezeCommand
     mods["aioswitcher.api.remotes"].SwitcherBreezeRemoteManager = object
+    mods["aioswitcher.api.remotes"].MODE_TO_COMMAND = {mode: mode.code for mode in ThermostatMode}
+    mods["aioswitcher.api.remotes"].FAN_LEVEL_TO_COMMAND = {fan: f"f{fan.code}" for fan in ThermostatFanLevel}
     mods["aioswitcher.bridge"].SwitcherBridge = object
     device = mods["aioswitcher.device"]
     device.DeviceCategory = types.SimpleNamespace(THERMOSTAT="thermostat")
@@ -216,6 +230,14 @@ def load(path, name):
     with mock.patch.dict(sys.modules, {**library(), name: module}):   # dataclasses look the module up
         spec.loader.exec_module(module)
     return module
+
+
+def load_from_package(folder, name):
+    """Import a file of the integration that imports others of its files, without running __init__.py (it needs Home Assistant)."""
+    package = types.ModuleType("integration")
+    package.__path__ = [folder]
+    with mock.patch.dict(sys.modules, {**library(), "integration": package}):
+        return importlib.import_module(f"integration.{name}")
 
 
 def use(module, breeze):

@@ -62,6 +62,11 @@ class Schedules(browser.PageTest):
         self.assertEqual((made["start_date"], made["end_date"], made["tags"]), ("2027-04-01", "2027-05-01", []))
         self.assertEqual(made["timeslots"][0], slot)
 
+    def test_an_ac_with_settings(self):
+        action = {"service": "switcher_home_trial.turn_on_with", "entity_id": "switch.study_ac", "service_data": {"mode": "heat", "temperature": 22}}
+        made = self.create({"slots": [{"start": "10:00:00", "actions": [action]}]})["made"]
+        self.assertEqual(made["timeslots"][0]["actions"], [action])
+
     def test_empty_fields_are_left_out(self):
         self.assertIn("made", self.create({"slots": [{"start": "10:00:00", "stop": None, "conditions": [], "actions": [LAMP_ON]}]}))
 

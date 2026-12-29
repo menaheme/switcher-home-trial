@@ -1,21 +1,53 @@
 """Sets up a home with Switcher lights and Breeze ACs, on top of Home Assistant's own Switcher integration."""
 
 import os
+from dataclasses import dataclass, field
+
+import probatio
 
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.switch import DOMAIN as SWITCH
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv, service
 from homeassistant.loader import async_get_integration
 
-from .const import DOMAIN
+from . import ac_commands, ac_settings
+from .const import DOMAIN, SERVICE_TURN_ON_WITH
 
-PLATFORMS = [Platform.SWITCH]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+PLATFORMS = [Platform.SELECT, Platform.SWITCH]
 SERVED = f"{DOMAIN}_served"
 
 
+# What is left out is the AC's own setting
+TURN_ON_WITH = {
+    probatio.Optional("mode"): probatio.In(list(ac_settings.MODES)),
+    probatio.Optional("temperature"): probatio.All(
+        probatio.Coerce(int), probatio.Range(min=ac_commands.MIN_TEMP, max=ac_commands.MAX_TEMP)),
+    probatio.Optional("fan"): probatio.In(list(ac_settings.FANS)),
+    probatio.Optional("swing"): cv.boolean,
+}
+
+
+@dataclass
+class Acs:
+    """The Breeze ACs found so far, by Switcher device ID."""
+
+    switches: dict = field(default_factory=dict)
+    unusable: dict = field(default_factory=dict)   # why there is no switch (ac_commands.why_unusable)
+
+
+async def async_setup(hass: HomeAssistant, config) -> bool:
+    service.async_register_platform_entity_service(
+        hass, DOMAIN, SERVICE_TURN_ON_WITH, entity_domain=SWITCH, schema=TURN_ON_WITH, func="async_turn_on_with")
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    entry.runtime_data = Acs()
     cards = await _serve_cards(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     add_extra_js_url(hass, cards)

@@ -9,15 +9,24 @@ Breeze ACs: switches for the ACs, a page with the home's devices by room, and sc
 ## What it does today
 
 - **One on/off switch per Breeze AC** that Home Assistant's Switcher integration has found. Nothing is typed in again.
-- **AC groups**, added in the integration's options. If one AC can't be reached, the others still switch and the error names that one.
+- **What "on" means** is set for each AC in the integration's options: mode, temperatures, fan and swing. Only what the AC's remote can
+  do is offered.
+- **One choice of cooling or heating** for the whole home, on the devices card. ACs follow it unless they are set to a mode of their own.
+- **Each remote is checked against the Switcher library's codes,** without sending anything. An AC that can't be turned on and off gets no
+  switch, and Settings → Repairs says why.
+- **AC groups**, added in the integration's options. Each AC turns on with its own settings. If one can't be reached, the others still
+  switch and the error names that one.
+- **An action, `switcher_home_trial.turn_on_with`,** turns an AC or a group on with other settings, once.
 - **Devices card:** lights, ACs, groups and other Switcher devices, sorted by Home Assistant's areas.
 - **Schedule card:** creates a schedule in the [Scheduler component](https://github.com/nielsfaber/scheduler-component). It is always
   created turned off.
 
 ## Known limits
 
-- "On" always means cool, 24°, automatic fan. It can't be changed yet.
-- The Switcher library's code database has gaps: some AC remotes have no code for that "on", and a few can't always be turned off.
+- 13 of the 286 AC remotes that the Switcher library knows can't be used: 5 have no codes, 5 can't be turned on, and 3 have no code that
+  is sure to turn the AC off. Others lack heating, a fan speed or a single temperature, which are then not offered or refused.
+- For one remote (ELEC7022) the library sends the swing separately, so it can't be chosen.
+- The schedule card can't choose the mode or temperature yet: an AC turns on with its own settings.
 - An AC receives infrared codes and doesn't answer, so Home Assistant shows what was sent, not what the AC did.
 - There is no setup page, holiday calendar or holiday guard yet.
 

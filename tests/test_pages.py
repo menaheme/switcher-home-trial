@@ -113,6 +113,32 @@ class Pages(browser.PageTest):
         self.assertTrue(self.row("climate.study_ac").is_disabled())
         self.assertEqual(self.state("climate.study_ac"), "Not set up yet")
 
+    def test_the_season(self):
+        for language, cooling, heating in (("he", "קירור", "חימום"), ("en", "Cooling", "Heating")):
+            with self.subTest(language):
+                self.show(homes.big(language))
+                cool, heat = self.row("season-cool"), self.row("season-heat")
+                pressed = lambda: (cool.get_attribute("aria-pressed"), heat.get_attribute("aria-pressed"))   # noqa: E731
+                self.assertEqual((cool.inner_text(), heat.inner_text(), pressed()), (cooling, heating, ("true", "false")))
+                heat.focus()
+                self.page.keyboard.press("Enter")
+                self.assertEqual(self.calls(), [["select.select_option", {"entity_id": "select.season", "option": "heat"}]])   # no AC is switched
+                self.assertEqual(pressed(), ("true", "false"))   # not before Home Assistant says so
+                self.set(select__season="heat")
+                self.assertEqual(pressed(), ("false", "true"))
+                self.assertEqual(self.js("tag => document.querySelector(tag).shadowRoot.activeElement?.dataset.id", CARD), "season-heat")
+        self.js("() => { FakeHA.faults.service = 'x'; }")
+        cool.click()
+        self.assertEqual(self.page.locator(f"{CARD} [role=alert]").inner_text(), "The command failed")
+        self.set(select__season="unavailable")
+        self.assertTrue(cool.is_disabled())
+
+    def test_no_season_without_an_ac(self):
+        home = homes.lights_only("en")
+        home.entity("select.season", homes.PRODUCT, "cool", "AC season")
+        self.show(home)
+        self.assertEqual(self.page.locator(f"{CARD} .season").count(), 0)
+
     def test_done_late_and_failed(self):
         self.show(homes.big("en"))
         self.row("light.cellar_lamp").click()
