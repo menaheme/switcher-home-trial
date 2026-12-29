@@ -13,7 +13,7 @@ from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -94,10 +94,11 @@ class SetupPage:
         async with self._lock:
             saved = await self._load()
         entry = next(iter(self.hass.config_entries.async_loaded_entries(DOMAIN)), None)
-        acs = {}
+        acs, without_codes = {}, set(entry.runtime_data.unusable) if entry else set()
         for entity in er.async_get(self.hass).entities.values() if entry else ():
             if entity.platform == SWITCHER and entity.domain == "climate":
                 device_id = switcher_id(self.hass, entity.entity_id)
+                without_codes.discard(device_id)
                 ac = entry.runtime_data.switches.get(device_id)
                 season = entry.options.get(CONF_SEASON, ac_settings.COOL)
                 acs[entity.entity_id] = {
@@ -105,7 +106,9 @@ class SetupPage:
                     "other_temperature": ac_settings.other_temperature(ac.remote, ac.setting, season) if ac and ac.remote else None,
                     "checked": saved["acs"].get(device_id, {}),
                 }
-        return {"loaded": entry is not None, "devices": saved["devices"], "skipped": saved["skipped"], "acs": acs}
+        # Home Assistant makes no climate entity for an AC whose remote has no codes, so the page gets the device
+        devices = [d.id for d in dr.async_get(self.hass).devices.values() if {i for kind, i in d.identifiers if kind == SWITCHER} & without_codes]
+        return {"loaded": entry is not None, "devices": saved["devices"], "skipped": saved["skipped"], "acs": acs, "without_codes": devices}
 
     async def flash(self, entity_id, context):
         """Switch a light, wait, and switch it back. Returns the other Switcher lights that did the same: they are

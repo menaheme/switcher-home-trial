@@ -205,6 +205,18 @@ class Setup(browser.PageTest):
         self.tap("again-climate.c0")
         self.assertTrue(self.at("send-climate.c0").is_disabled())   # a minute of rest
 
+    def test_ac_without_codes(self):
+        """It has no entity, so without this the owner would look for it and not find it."""
+        home = homes.fresh("en", 1, 0)
+        home.device("old", "Switcher Breeze", name="Old AC")
+        self.show(home, "devices", before="FakeHA.known.without_codes = ['old', 'not_told_yet']")
+        self.assertIn("Old AC", self.row("old").inner_text())
+        self.tap("confirm")
+        self.until("() => FakeHA.known.devices.includes('old')")
+        self.go("acs")
+        self.assertIn("no codes for this AC's remote", self.row("old").inner_text())
+        self.assertEqual(self.row("old").locator("button").count(), 0)
+
     def test_ac_that_is_not_ready_or_can_not_do_the_season(self):
         home = homes.fresh("en", 3, 3)
         home.states["switch.c0"]["attributes"]["on_mode"] = None

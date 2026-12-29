@@ -382,7 +382,10 @@ async def panel(ha, there, what):
 async def setup_page(ha, acs):
     known = await ha.ws(type=f"{SETUP}/get")
     check("nothing was confirmed yet", (known["loaded"], known["devices"], known["skipped"]), (True, [], []))
-    check("the ACs that can't be controlled", {r: f"ac_{known['acs'][i]['unusable']}" for r, i in acs.climate.items() if known["acs"][i]["unusable"]}, UNUSABLE)
+    check("the ACs that can't be controlled", {r: f"ac_{known['acs'][i]['unusable']}" for r, i in acs.climate.items() if known["acs"][i]["unusable"]},
+          {r: why for r, why in UNUSABLE.items() if why != "ac_no_codes"})
+    names = {d["id"]: d["identifiers"] for d in await ha.ws(type="config/device_registry/list")}
+    check("and the one without codes, which has no entity", [names.get(i) for i in known["without_codes"]], [[[SWITCHER, ID["MITS7004"]]]])
     check("another temperature to check with", {r: known["acs"][acs.climate[r]]["other_temperature"] for r in USABLE},
           {r: 24 if r == "ELEC7001" else 22 for r in USABLE})   # that one is set to 26
     ac = acs.climate["ELEC7001"]
@@ -412,12 +415,18 @@ async def find_lamp(ha):
     check("only that lamp was switched, on and off", [(e["id"], e["value"]) for e in sent], [(LAMP, "01"), (LAMP, "00")])
     check("with 10 seconds between", len(sent) == 2 and 9.5 < sent[1]["at"] - sent[0]["at"] < 13)
     check("it is as it was", [(await ha.state(i))["state"] for i in (lamp, second)], ["off", "off"])
-    await ha.call("light.turn_on", lamp)
+    check("it is turned on", await ha.call("light.turn_on", lamp), None)
+    await asyncio.sleep(1)
+    lit = await ha.state(lamp)
+    check("and it is on", lit["state"], "on")
     before, start = len(log()), time.time()
     check("a lamp that is on", await ha.ws(type=f"{SETUP}/flash", entity_id=lamp), {"also": [second]})
     sent = [e for e in log()[before:] if e["what"] == "command"]
     check("goes off and on again", [(e["id"], e["value"]) for e in sent], [(LAMP, "00"), (LAMP, "01")])
-    check("it wasn't switched right after it went on", len(sent) == 2 and sent[0]["at"] - start > 8)
+    if [e["value"] for e in sent] != ["00", "01"]:
+        print("         the lamp before that:", lit)
+        print("         everything sent to the lamps:", [e for e in log() if e["what"] == "command"], flush=True)
+    check("it wasn't switched right after it went on", len(sent) == 2 and sent[0]["at"] - start > 7)
     await ha.call("light.turn_off", lamp)
     text = (await ha.ws(type=f"{SETUP}/flash", entity_id="light.no_such")).get("error")
     check("only a Switcher light", bool(text and "isn't a Switcher light" in text) or text, True)

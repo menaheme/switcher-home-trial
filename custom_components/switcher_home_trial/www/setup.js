@@ -157,10 +157,10 @@ class SetupPage extends HomeCard {
   // --- what is known ---
 
   changed() {
-    const { states } = this._hass;
+    const { states, devices } = this._hass;
     this.items = [...this.home.whole, ...this.home.rooms.flatMap((r) => r.items)];
     this.acs = this.items.filter((i) => i.kind === "ac");
-    const depends = JSON.stringify([this.home.season && states[this.home.season].state, this.acs.map((ac) => {
+    const depends = JSON.stringify([Object.keys(devices).length, this.home.season && states[this.home.season].state, this.acs.map((ac) => {
       const s = states[ac.entity];
       return [ac.id, ac.entity, s && GONE.includes(s.state), s?.attributes?.on_mode, s?.attributes?.on_temperature, s?.attributes?.on_fan];
     })]);
@@ -227,9 +227,16 @@ class SetupPage extends HomeCard {
       device.gone &&= GONE.includes(state.state);
       found.set(e.device_id, device);
     }
+    for (const { id, name, area } of this.withoutCodes()) found.set(id, { id, name, kinds: ["ac"], rooms: new Set([this._hass.areas[area]?.name]) });
     return [...found.values()].filter((d) => d.kinds.some(Boolean))
       .map((d) => ({ ...d, kind: ["ac", "boiler", "plug", "cover", "light"].find((k) => d.kinds.includes(k)), lights: d.kinds.filter((k) => k === "light").length }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+
+  // ACs that Home Assistant makes no entity for, because their remote has no codes
+  withoutCodes() {
+    return this.known.without_codes.map((id) => this._hass.devices[id]).filter(Boolean)
+      .map((d) => ({ id: d.id, name: d.name_by_user || d.name, area: d.area_id }));
   }
 
   checks() {
@@ -619,12 +626,13 @@ class SetupPage extends HomeCard {
 
   acsStep() {
     const t = this.t, season = this.seasonLook();
-    if (!this.acs.length) return [el("p", { textContent: t.noAcs })];
+    const without = this.withoutCodes();
+    if (!this.acs.length && !without.length) return [el("p", { textContent: t.noAcs })];
     clearTimeout(this.timer);
     const looks = this.acs.map((ac) => [ac, this.acLook(ac)]), rest = Math.min(...looks.map(([, l]) => l.rest || Infinity));
     if (rest < Infinity) this.timer = setTimeout(() => this.draw(), rest + 50);
     return [el("p", { className: "soft", textContent: t.acHelp }), ...(season ? [this.seasonRow(season)] : []),
-      this.section(null, looks.map(([ac, look]) => this.acRow(ac, look))), el("div", {}, this.link(PRODUCT_LINK, t.acOther))];
+      this.section(null, [...looks.map(([ac, look]) => this.acRow(ac, look)), ...without.map((ac) => this.acRow(ac, { problem: t.unusable.no_codes }))]), el("div", {}, this.link(PRODUCT_LINK, t.acOther))];
   }
 
   acRow({ id, name, area }, look) {
