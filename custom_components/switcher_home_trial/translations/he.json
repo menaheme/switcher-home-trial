@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": { "title": "בית Switcher", "description": "מוצא את האורות והמזגנים של אינטגרציית Switcher ב-Home Assistant." }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "קבוצת מזגנים",
+        "description": "מוסיף קבוצה, או מחליף את הקבוצה בשם הזה. בלי מזגנים, הקבוצה נמחקת.",
+        "data": { "name": "שם", "entity_id": "מזגנים" }
+      }
+    }
+  }
+}

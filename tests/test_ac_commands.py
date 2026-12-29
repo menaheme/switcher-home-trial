@@ -4,6 +4,7 @@ import asyncio
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -87,6 +88,20 @@ class On(unittest.TestCase):
                     run(A.turn_on, b, self.preset(mode, fan=fan.name))
                     frame = A.fujitsu_frame(events(b, "code")[0][1].split(" -> ")[1])
                     self.assertEqual((frame[8] & 1, frame[9] & 7), (1, bits))   # power on, the right mode
+
+    def test_a_code_missing_from_the_database_is_reported_and_nothing_is_sent(self):
+        remote = F.make_remote()
+        del remote._ir_wave_map["on_ar24_f0"]
+        b = F.Breeze()
+        with self.assertRaisesRegex(A.AcCommandError, "no code"):
+            run(A.turn_on, b, self.preset(), remote=remote)
+        self.assertEqual(events(b, "code") + events(b, "write"), [])
+
+    def test_no_answer_is_not_called_a_missing_code(self):
+        b = F.Breeze()
+        with mock.patch.object(F, "pick_code", side_effect=RuntimeError("login request was not successful")):
+            with self.assertRaisesRegex(RuntimeError, "login request"):
+                run(A.turn_on, b, self.preset())
 
     def test_rejected_and_bad_input(self):
         with self.assertRaisesRegex(A.AcCommandError, "rejected"):

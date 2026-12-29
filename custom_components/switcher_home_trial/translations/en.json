@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": { "title": "Switcher home", "description": "Finds the lights and ACs of Home Assistant's Switcher integration." }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "AC group",
+        "description": "Adds a group, or replaces the one with this name. Leave the ACs empty to remove it.",
+        "data": { "name": "Name", "entity_id": "ACs" }
+      }
+    }
+  }
+}

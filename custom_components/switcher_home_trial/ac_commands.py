@@ -1,8 +1,9 @@
 """Turn a Switcher Breeze AC on with one IR code that holds the whole preset, or off with its own "off" code.
 
 Works around, in aioswitcher and the Breeze:
-1. For toggle remotes the library never uses the "off" code (https://github.com/TomerFi/aioswitcher/issues/944),
-   so its "off" switches the AC on. turn_off sends the dedicated code itself, twice, because IR can be missed.
+1. For toggle remotes the library uses the "off" code only while the Breeze's stored power is "on", which can be
+   wrong (https://github.com/TomerFi/aioswitcher/issues/944). Otherwise its "off" is a code that switches the AC on.
+   turn_off always sends the "off" code itself, twice, because IR can be missed.
 2. After a power-on code the Breeze stores "swing on" and sends it with every later command; ACs without
    swing reject those. turn_on puts everything in one code, and the swing is off unless the AC has one.
 3. The Breeze flips its stored power on every off code of a toggle remote, up to about 2.3 s later and over
@@ -67,7 +68,7 @@ async def turn_on(device, remote, preset: Preset) -> int:
     }
     remote = fixed_remote(remote)
     async with _connect(device) as api:
-        response = await api.control_breeze_device(remote, **want)
+        response = await _library_command(api, remote, **want)
         if not response.successful:
             raise AcCommandError("device rejected the on command")
         return await _store_state(api, remote, want)
@@ -78,7 +79,7 @@ async def turn_off(device, remote) -> int:
     want = {"state": DeviceState.OFF, "swing": ThermostatSwing.OFF}
     async with _connect(device) as api:
         if remote._ir_wave_map.get("off") is None:
-            response = await api.control_breeze_device(remote, state=DeviceState.OFF)
+            response = await _library_command(api, remote, state=DeviceState.OFF)
             if not response.successful:
                 raise AcCommandError("device rejected the library command")
         else:
@@ -88,6 +89,16 @@ async def turn_off(device, remote) -> int:
 
 def _connect(device) -> SwitcherApi:
     return SwitcherApi(device.device_type, device.ip_address, device.device_id, device.device_key)
+
+
+async def _library_command(api, remote, **want):
+    """The library picks the code. Some remotes in its database have none for what is asked: nothing is sent then.
+
+    Its RuntimeError is left alone: it says what is wrong, and is also what a Breeze that doesn't answer gives."""
+    try:
+        return await api.control_breeze_device(remote, **want)
+    except KeyError as err:
+        raise AcCommandError("the code database has no code for this on this AC's remote") from err
 
 
 async def _send_off_codes(api, device, remote, want: dict) -> None:
