@@ -111,8 +111,15 @@ class HomeAssistant:
 
     async def errors(self):
         """What Home Assistant logged as an error about this integration, and what it will stop supporting (helpers.frame)."""
-        return [e["message"] for e in await self.ws(type="system_log/list")
-                if (e["level"] in ("ERROR", "CRITICAL") or e["name"].endswith("helpers.frame")) and PRODUCT in f"{e['name']} {e['source']} {e['exception']} {e['message']}"]
+        def ours(e):
+            if e["name"].endswith("helpers.frame"):
+                return PRODUCT in str(e["message"])
+            if e["level"] not in ("ERROR", "CRITICAL"):
+                return False
+            # a message names it for a refused action too, which is no fault; a traceback in one has its folder
+            return PRODUCT in f"{e['name']} {e['source']} {e['exception']}" or f"custom_components/{PRODUCT}/" in str(e["message"])
+
+        return [e["message"] for e in await self.ws(type="system_log/list") if ours(e)]
 
     async def first_user(self):
         client = BASE + "/"
