@@ -197,5 +197,7 @@ class ScheduleCard extends HomeCard {
   }
 }
 
-customElements.define("switcher-home-trial-devices", DevicesCard);
-customElements.define("switcher-home-trial-schedule", ScheduleCard);
+// A page that was open during an update has the old ones
+for (const [name, card] of [["switcher-home-trial-devices", DevicesCard], ["switcher-home-trial-schedule", ScheduleCard]]) {
+  if (!customElements.get(name)) customElements.define(name, card);
+}

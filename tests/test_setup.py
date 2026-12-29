@@ -378,6 +378,17 @@ class Setup(browser.PageTest):
         self.js("tag => { document.querySelector(tag).remove(); FakeHA.mount(tag); }", PAGE)
         self.page.locator(f"{PAGE} [aria-current=step][data-id=step-names]").wait_for()
 
+    def test_a_page_that_was_open_during_an_update(self):
+        self.show(homes.one_light("en"), "names")
+        self.assertEqual(self.at("refresh").count(), 0)
+        self.js("""() => { FakeHA.version = '9.9.9'; FakeHA.world = { ...FakeHA.world, connected: false }; FakeHA.build();
+            FakeHA.world = { ...FakeHA.world, connected: true, states: { ...FakeHA.world.states } }; FakeHA.build(); }""")
+        self.seen("The integration was updated")
+        self.assertTrue(self.at("name-light.study_lamp").is_visible())   # what was typed can still be saved
+        self.js("async () => { await import('../custom_components/switcher_home_trial/www/setup.js?new'); await import('../custom_components/switcher_home_trial/www/home-cards.js?new'); }")
+        with self.page.expect_navigation():
+            self.tap("refresh")
+
     def test_menu_on_a_phone(self):
         self.show(homes.one_light(), narrow=True)
         self.js("() => { window.menus = 0; document.addEventListener('hass-toggle-menu', () => { menus++; }); }")

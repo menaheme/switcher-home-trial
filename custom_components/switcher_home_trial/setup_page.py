@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
+from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from . import ac_settings
@@ -113,7 +114,8 @@ class SetupPage:
         registry = dr.async_get(self.hass)
         found = [d for e in self.hass.config_entries.async_entries(SWITCHER) for d in dr.async_entries_for_config_entry(registry, e.entry_id)]
         devices = [d.id for d in found if {i for kind, i in d.identifiers if kind == SWITCHER} & without_codes]
-        return {"loaded": entry is not None, "devices": saved["devices"], "skipped": saved["skipped"], "acs": acs, "without_codes": devices}
+        version = str((await async_get_integration(self.hass, DOMAIN)).version)   # of the page that belongs to it
+        return {"version": version, "loaded": entry is not None, "devices": saved["devices"], "skipped": saved["skipped"], "acs": acs, "without_codes": devices}
 
     async def flash(self, entity_id, context):
         """Switch a light, wait, and switch it back. Returns the other Switcher lights that did the same: they are

@@ -8,7 +8,7 @@
 // FakeHA.calls: service calls. FakeHA.ran: actions a schedule ran. FakeHA.faults: { "<step>": what goes wrong }.
 window.FakeHA = (() => {
   const F = { calls: [], ran: [], cards: [], schedules: [], tags: {}, faults: {}, lag: 150, nextId: 1,
-    backup: "daily", also: [], known: { devices: [], skipped: [], checked: {}, unusable: {}, without_codes: [] }, flows: {} };
+    version: "www", backup: "daily", also: [], known: { devices: [], skipped: [], checked: {}, unusable: {}, without_codes: [] }, flows: {} };
   const copy = (x) => JSON.parse(JSON.stringify(x));
   const later = (ms, f) => setTimeout(f, ms);
   const refuse = (message) => Promise.reject({ error: "Response error: 400", status_code: 400, body: { message: `Message format incorrect: ${message}` } });
@@ -151,7 +151,7 @@ window.FakeHA = (() => {
         for (const k of ["devices", "skipped"]) if (data[k]) F.known[k] = data[k];   // and the same answer as get
       case "switcher_home_trial/setup/get": {
         const acs = Object.values(w.entities).filter((e) => e.entity_id.startsWith("climate."));
-        return Promise.resolve(copy({ loaded: true, devices: F.known.devices, skipped: F.known.skipped, without_codes: F.known.without_codes, acs: Object.fromEntries(acs.map(({ entity_id: id }) => (
+        return Promise.resolve(copy({ version: F.version, loaded: true, devices: F.known.devices, skipped: F.known.skipped, without_codes: F.known.without_codes, acs: Object.fromEntries(acs.map(({ entity_id: id }) => (
           [id, { unusable: F.known.unusable[id] || null, other_temperature: 22, checked: F.known.checked[id] || {} }]))) }));
       }
       case "switcher_home_trial/setup/group": {

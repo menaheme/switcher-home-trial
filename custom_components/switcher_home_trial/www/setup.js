@@ -12,11 +12,13 @@ const KINDS = ["light", "ac", "boiler", "plug", "cover"];
 const NEEDS = [2026, 12];          // Home Assistant's version
 const AC_REST_MS = 60000;          // from off to on again
 const SEEN = `${PRODUCT}-setup-step`;
+const VERSION = new URL(import.meta.url).pathname.split("/").at(-2);   // the integration's, which is in the path (__init__.py)
 const PRODUCT_LINK = `/config/integrations/integration/${PRODUCT}`;
 
 const TEXT = {
   he: {
     title: "הגדרת הבית", menu: "תפריט", steps: "שלבים", next: "הבא", back: "הקודם", loading: "טוען…", retry: "ניסיון נוסף", done: "בוצע",
+    updated: "התוסף עודכן מאז שהדף נפתח.", refresh: "רענון הדף",
     short: { check: "בדיקה", devices: "מכשירים", names: "חדרים", acs: "מזגנים", groups: "קבוצות" },
     long: { check: "בדיקה לפני שמתחילים", devices: "המכשירים שנמצאו", names: "שמות וחדרים", acs: "בדיקת המזגנים", groups: "קבוצות" },
     lost: "אין חיבור ל-Home Assistant", failed: (why) => `לא הצליח: ${why}`, gone: "לא מחובר", noRoom: "ללא חדר",
@@ -65,6 +67,7 @@ const TEXT = {
   },
   en: {
     title: "Home setup", menu: "Menu", steps: "Steps", next: "Next", back: "Back", loading: "Loading…", retry: "Try again", done: "done",
+    updated: "The integration was updated since this page was opened.", refresh: "Refresh",
     short: { check: "Check", devices: "Devices", names: "Rooms", acs: "ACs", groups: "Groups" },
     long: { check: "Before you start", devices: "Devices found", names: "Names and rooms", acs: "Check the ACs", groups: "Groups" },
     lost: "No connection to Home Assistant", failed: (why) => `That didn't work: ${why}`, gone: "Not connected", noRoom: "No room",
@@ -163,6 +166,11 @@ class SetupPage extends HomeCard {
   sent = new Map();       // AC -> the step that was sent, until someone says what it did
   offAt = new Map();      // AC -> when it was turned off here
   form = null;            // the group that is being made or edited: { was?, kind, name, room, members, asking? }
+
+  set hass(hass) {
+    if (this._hass?.connected === false && hass.connected) this.depends = undefined;   // it may have been updated: ask again
+    super.hass = hass;
+  }
 
   set narrow(narrow) { this._narrow = narrow; if (this._hass) this.draw(); }
 
@@ -578,8 +586,9 @@ class SetupPage extends HomeCard {
     return i;
   }
 
-  problem(key) {
-    const text = this.problems.get(key);
+  problem(key) { return this.alert(this.problems.get(key)); }
+
+  alert(text) {
     if (!text) return [];
     const p = el("p", { textContent: text });
     p.setAttribute("role", "alert");
@@ -610,6 +619,9 @@ class SetupPage extends HomeCard {
       const problem = this.problem("known");
       page.append(...(problem.length ? [...problem, this.button("retry", t.retry, () => this.askAll())] : [el("p", { textContent: t.loading })]));
       return page;
+    }
+    if (this.known.version !== VERSION) {
+      page.append(el("div", { className: "line" }, ...this.alert(t.updated), this.button("refresh", t.refresh, () => location.reload(), { main: true })));
     }
     this.step ||= this.firstStep();
     const at = STEPS.indexOf(this.step), blocked = this.step === "check" && !this.devices().length;
@@ -860,4 +872,5 @@ class SetupPage extends HomeCard {
   }
 }
 
-customElements.define("switcher-home-trial-setup", SetupPage);
+// Home Assistant loads the new file into a page that was open during an update, and a name can be given only once
+if (!customElements.get("switcher-home-trial-setup")) customElements.define("switcher-home-trial-setup", SetupPage);

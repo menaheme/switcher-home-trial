@@ -405,6 +405,8 @@ async def panel(ha, there, what):
     if found:
         async with ha.session.get(BASE + found["config"]["_panel_custom"]["module_url"]) as r:
             check("its page is served", (r.status, "switcher-home-trial-setup" in await r.text()), (200, True))
+        version = (await ha.ws(type=f"{SETUP}/get"))["version"]
+        check("from a path with the version it is told", found["config"]["_panel_custom"]["module_url"], f"/{PRODUCT}/{version}/setup.js")
 
 
 async def setup_page(ha, acs):
