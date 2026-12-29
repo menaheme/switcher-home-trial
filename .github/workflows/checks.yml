@@ -47,4 +47,4 @@ jobs:
         with:
           category: integration
           comment: "false"
-          ignore: brands   # no icon during the trial
+          ignore: brands license   # neither an icon nor a licence during the trial; the catalog wants both

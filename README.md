@@ -25,10 +25,12 @@ Breeze ACs: switches for the ACs, a page with the home's devices by room, and sc
 
 You need Home Assistant 2026.12 or newer with the Switcher integration, and the Scheduler component for the schedule card.
 
-1. In the Marketplace, add `https://github.com/menaheme/switcher-home-trial` as a custom repository of type *Integration*, and install it.
-2. Restart Home Assistant.
-3. Settings → Devices & services → Add integration → *Switcher home (trial)*.
-4. Add the cards to a dashboard: `custom:switcher-home-trial-devices` and `custom:switcher-home-trial-schedule`.
+1. In the Marketplace, connect a GitHub account (a free one is enough). It is needed because this repository isn't in the Marketplace's
+   catalog: both to add it and to get its updates.
+2. Add `https://github.com/menaheme/switcher-home-trial` as a custom repository of type *Integration*, and install it.
+3. Restart Home Assistant.
+4. Settings → Devices & services → Add integration → *Switcher home (trial)*.
+5. Add the cards to a dashboard: `custom:switcher-home-trial-devices` and `custom:switcher-home-trial-schedule`.
 
 ## Development
 
