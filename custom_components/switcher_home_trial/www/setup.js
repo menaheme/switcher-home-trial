@@ -1,4 +1,4 @@
-// The setup page (switcher-home-trial-setup): five steps that can be done in any order, left and reopened at any time.
+// The setup page (switcher-home-trial-setup): six steps that can be done in any order, left and reopened at any time.
 // Everything is a suggestion until someone confirms it. What is done is read from Home Assistant each time; only what can't
 // be read there is remembered, by setup_page.py. Adding a room or a device later is done on the same page.
 
@@ -7,10 +7,12 @@ import { GONE, HomeCard, STYLE, el, pick } from "./page.js";
 import { sameName, suggestRoom } from "./rooms.js";
 import { createGroup, hide, ownerOf, putInRoom, removeGroup, roomNamed, schedulesOf, setMembers, update } from "./setup-actions.js";
 
-const STEPS = ["check", "devices", "names", "acs", "groups"];
+const STEPS = ["check", "devices", "names", "acs", "groups", "days"];
 const KINDS = ["light", "ac", "boiler", "plug", "cover"];
+const DAY_KINDS = ["regular", "shabbat_eve", "shabbat", "holiday_eve", "holiday"];   // as in day_kinds.py
 const NEEDS = [2026, 12];          // Home Assistant's version
 const AC_REST_MS = 60000;          // from off to on again
+const YEAR_MS = 365 * 86400000;
 const SEEN = `${PRODUCT}-setup-step`;
 const VERSION = new URL(import.meta.url).pathname.split("/").at(-2);   // the integration's, which is in the path (__init__.py)
 const PRODUCT_LINK = `/config/integrations/integration/${PRODUCT}`;
@@ -19,8 +21,8 @@ const TEXT = {
   he: {
     title: "הגדרת הבית", menu: "תפריט", steps: "שלבים", next: "הבא", back: "הקודם", loading: "טוען…", retry: "ניסיון נוסף", done: "בוצע",
     updated: "התוסף עודכן מאז שהדף נפתח.", refresh: "רענון הדף",
-    short: { check: "בדיקה", devices: "מכשירים", names: "חדרים", acs: "מזגנים", groups: "קבוצות" },
-    long: { check: "בדיקה לפני שמתחילים", devices: "המכשירים שנמצאו", names: "שמות וחדרים", acs: "בדיקת המזגנים", groups: "קבוצות" },
+    short: { check: "בדיקה", devices: "מכשירים", names: "חדרים", acs: "מזגנים", groups: "קבוצות", days: "שבת וחג" },
+    long: { check: "בדיקה לפני שמתחילים", devices: "המכשירים שנמצאו", names: "שמות וחדרים", acs: "בדיקת המזגנים", groups: "קבוצות", days: "שבתות וחגים" },
     lost: "אין חיבור ל-Home Assistant", failed: (why) => `לא הצליח: ${why}`, gone: "לא מחובר", noRoom: "ללא חדר",
     ok: "תקין", bad: "צריך טיפול", unknown: "לא ניתן לבדוק", wait: "בודק…",
     checks: {
@@ -63,13 +65,19 @@ const TEXT = {
     usedUnknown: "לא ניתן לבדוק אם יש תזמונים שמפעילים אותה.",
     misfits: "קבוצות שלא תואמות את החדר", add: (names) => `להוסיף: ${names}`, takeOut: (names) => `להוציא: ${names}`,
     fit: (n) => (n === 1 ? "עדכון הקבוצה" : `עדכון ${n} קבוצות`), moved: "יש קבוצות שלא תואמות את החדרים.", toGroups: "לקבוצות", emptied: "אף אחת מהמנורות בקבוצה לא נמצאת בחדר הזה.",
+    dayKinds: { auto: "לפי היומן", regular: "יום רגיל", shabbat_eve: "ערב שבת", shabbat: "שבת", holiday_eve: "ערב חג", holiday: "חג" },
+    daysHelp: "הבית יודע מתי שבת, חג וערב חג. כל יום נמשך מחצות עד חצות, ולא לפי זמני הכניסה והיציאה.", today: "היום", tomorrow: "מחר",
+    todayIs: "מה היום הזה", todayHelp: "ליום שהיומן לא מכיר, או לניסיון. הבחירה תקפה עד חצות. אחרי ערב שבת או ערב חג שבחרתם, מחר יהיה שבת או חג.",
+    holidays: "החגים בשנה הקרובה", noHolidays: "אין חגים ביומן.", calendar: "ליומן",
+    calendarHelp: "אפשר להוסיף, לשנות או למחוק ימים ביומן \"חגים\". כל אירוע ביומן הזה הופך את הימים שלו לחג. אירוע חוזר לא נתמך: מוסיפים כל יום בנפרד.",
+    daysMissing: "עוד לא מוכן. אם זה נשאר כך, פתחו את התוסף ובדקו שהישויות של \"שבת וחגים\" פעילות.", toProduct: "לתוסף",
     finished: "ההגדרה הושלמה. חזרו לכאן כדי להוסיף מכשיר או חדר.", left: (steps) => `עוד לא הושלם: ${steps}`,
   },
   en: {
     title: "Home setup", menu: "Menu", steps: "Steps", next: "Next", back: "Back", loading: "Loading…", retry: "Try again", done: "done",
     updated: "The integration was updated since this page was opened.", refresh: "Refresh",
-    short: { check: "Check", devices: "Devices", names: "Rooms", acs: "ACs", groups: "Groups" },
-    long: { check: "Before you start", devices: "Devices found", names: "Names and rooms", acs: "Check the ACs", groups: "Groups" },
+    short: { check: "Check", devices: "Devices", names: "Rooms", acs: "ACs", groups: "Groups", days: "Shabbat" },
+    long: { check: "Before you start", devices: "Devices found", names: "Names and rooms", acs: "Check the ACs", groups: "Groups", days: "Shabbat and holidays" },
     lost: "No connection to Home Assistant", failed: (why) => `That didn't work: ${why}`, gone: "Not connected", noRoom: "No room",
     ok: "OK", bad: "Needs attention", unknown: "Couldn't be checked", wait: "Checking…",
     checks: {
@@ -112,6 +120,12 @@ const TEXT = {
     usedUnknown: "Couldn't check whether schedules switch it.",
     misfits: "Groups that don't match their room", add: (names) => `Add: ${names}`, takeOut: (names) => `Take out: ${names}`,
     fit: (n) => (n === 1 ? "Update the group" : `Update ${n} groups`), moved: "Some groups don't match the rooms.", toGroups: "To the groups", emptied: "None of this group's lights are in this room.",
+    dayKinds: { auto: "By the calendar", regular: "Regular day", shabbat_eve: "Shabbat eve", shabbat: "Shabbat", holiday_eve: "Holiday eve", holiday: "Holiday" },
+    daysHelp: "The home knows when it is Shabbat, a holiday, or the eve of one. A day runs from midnight to midnight, not by candle-lighting times.", today: "Today", tomorrow: "Tomorrow",
+    todayIs: "What today is", todayHelp: "For a day the calendar doesn't know, or to try something. It lasts until midnight. After an eve that you chose, tomorrow is its Shabbat or holiday.",
+    holidays: "Holidays in the coming year", noHolidays: "There are no holidays in the calendar.", calendar: "Open the calendar",
+    calendarHelp: "Days can be added, changed and removed in the calendar \"Holidays\". Every event in that calendar makes its days a holiday. Repeating events aren't supported: add each day by itself.",
+    daysMissing: "Not ready yet. If it stays like this, open the integration and check that the entities of \"Shabbat and holidays\" are enabled.", toProduct: "Open it",
     finished: "Setup is finished. Come back here to add a device or a room.", left: (steps) => `Not finished yet: ${steps}`,
   },
 };
@@ -125,7 +139,7 @@ const LOOK = `${STYLE}
   h3 { margin: 4px 4px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
   p { margin: 0; font-size: 14px; line-height: 1.5; }
   .soft { color: var(--secondary-text-color); font-size: 13px; }
-  nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
   button, input, select, a.link { font: inherit; font-size: 15px; min-height: 44px; border-radius: 10px; border: 1px solid var(--divider-color);
     color: var(--primary-text-color); background: var(--card-background-color); }
   button { padding: 0 14px; cursor: pointer; }
@@ -174,7 +188,7 @@ class SetupPage extends HomeCard {
 
   set narrow(narrow) { this._narrow = narrow; if (this._hass) this.draw(); }
 
-  connectedCallback() { if (this._hass) this.askAll(); }   // it may have been left for Home Assistant's settings
+  connectedCallback() { if (this._hass) { this.askAll(); this.askHolidays(); } }   // it may have been left for Home Assistant's settings, or its calendar
 
   disconnectedCallback() { clearTimeout(this.timer); }
 
@@ -195,6 +209,11 @@ class SetupPage extends HomeCard {
       this.depends = depends;
       first ? this.askAll() : this.ask();
     }
+    const day = this.dayEntities(), days = JSON.stringify([states[day.day_type]?.state, states[day.holidays]]);
+    if (days !== this.days) {
+      this.days = days;
+      this.askHolidays();
+    }
     this.draw();
   }
 
@@ -202,6 +221,28 @@ class SetupPage extends HomeCard {
     this.ask();
     this._hass.callWS({ type: "backup/config/info" }).then((r) => r.config.schedule.recurrence !== "never" || "bad", () => "unknown")
       .then((backup) => { this.backup = backup; this.draw(); });
+  }
+
+  // {translation key: entity ID} of what days.py's entities are here
+  dayEntities() {
+    return Object.fromEntries(Object.values(this._hass.entities).filter((e) => e.platform === PRODUCT && ["day_type", "today", "holidays"].includes(e.translation_key) && this._hass.states[e.entity_id])
+      .map((e) => [e.translation_key, e.entity_id]));
+  }
+
+  async askHolidays() {
+    const id = this.dayEntities().holidays, question = this.dayQuestion = (this.dayQuestion || 0) + 1;
+    if (!id) return;
+    const [start, end] = [0, YEAR_MS].map((ms) => new Date(Date.now() + ms).toISOString());
+    let found = null, problem = null;
+    try {
+      found = await this._hass.callApi("GET", `calendars/${id}?start=${start}&end=${end}`);
+    } catch (e) {
+      problem = this.why(e);
+    }
+    if (question !== this.dayQuestion) return;
+    if (found) this.holidays = found;
+    problem ? this.problems.set("holidays", problem) : this.problems.delete("holidays");
+    this.draw();
   }
 
   // Asks setup_page.py, or tells it something: both answer with all it knows. An answer to an older question is dropped.
@@ -287,6 +328,7 @@ class SetupPage extends HomeCard {
       const all = this.devices();
       return all.length > 0 && all.every((d) => this.known.devices.includes(d.id));
     }
+    if (step === "days") return DAY_KINDS.includes(this._hass.states[this.dayEntities().day_type]?.state);
     if (!this.items.length) return false;
     if (step === "names") return this.named().every((i) => ownerOf(this._hass, i.id).area) && !this.changes().length;
     if (step === "acs") return this.acs.every((ac) => this.acLook(ac).done);
@@ -814,9 +856,6 @@ class SetupPage extends HomeCard {
         return row;
       })));
     }
-    const left = STEPS.filter((s) => s !== "groups" && !this.isDone(s));
-    if (left.length) parts.push(el("p", { textContent: t.left(left.map((s) => t.short[s]).join(", ")) }));
-    else if (this.isDone("groups")) parts.push(el("p", { className: "good", textContent: `✓ ${t.finished}` }));
     return parts;
   }
 
@@ -869,6 +908,34 @@ class SetupPage extends HomeCard {
     save.dataset.part = "group-save";
     return [this.section(form.was ? t.editGroup : t.newGroup, [fields]), this.section(t.members, members),
       ...(form.kind === "ac" && this.acs.some((ac) => !offered(ac)) ? [soft(t.failedAcs)] : []), save];
+  }
+
+  daysStep() {
+    const t = this.t, ids = this.dayEntities(), { [ids.day_type]: day, [ids.today]: today } = this._hass.states;
+    const soft = (text) => el("p", { className: "soft", textContent: text });
+    const line = (name, state) => el("div", { className: "line" }, el("span", { className: "name", textContent: name }), el("span", { className: "state", textContent: state }));
+    const parts = [soft(t.daysHelp)];
+    if (!this.isDone("days") || !today || !ids.holidays) {
+      parts.push(el("p", { textContent: t.daysMissing }), el("div", {}, this.link(PRODUCT_LINK, t.toProduct)));
+    } else {
+      const options = ["auto", ...DAY_KINDS].map((kind) => [kind, t.dayKinds[kind]]);
+      parts.push(this.section(null, [this.row("today", line(t.today, t.dayKinds[day.state])), this.row("tomorrow", line(t.tomorrow, t.dayKinds[day.attributes.tomorrow])),
+        this.row("choose-day", this.choice("choose-day", t.todayIs, options, today.state, (option) => this.run("today", () => (
+          this._hass.callService("select", "select_option", { entity_id: ids.today, option })))), soft(t.todayHelp), ...this.problem("today"))]));
+      const events = this.holidays?.map((e, n) => this.row(`holiday-${n}`, line(e.summary, this.daysOf(e)))) || [];
+      if (this.problems.has("holidays")) events.push(this.row("holidays", ...this.problem("holidays"), el("div", {}, this.button("retry-holidays", t.retry, () => this.askHolidays()))));
+      else if (!events.length) events.push(this.row("holidays", soft(this.holidays ? t.noHolidays : t.loading)));
+      parts.push(this.section(t.holidays, events), soft(t.calendarHelp), el("div", {}, this.link("/calendar", t.calendar)));
+    }
+    const left = STEPS.filter((s) => !this.isDone(s));
+    parts.push(left.length ? el("p", { textContent: t.left(left.map((s) => t.short[s]).join(", ")) }) : el("p", { className: "good", textContent: `✓ ${t.finished}` }));
+    return parts;
+  }
+
+  // An event's days. Its end isn't in it any more
+  daysOf({ start, end }) {
+    const at = (when) => new Date(when.dateTime || `${when.date}T00:00:00`), first = at(start);
+    return new Intl.DateTimeFormat(this._hass.language, { weekday: "short", day: "numeric", month: "long", year: "numeric" }).formatRange(first, new Date(Math.max(first, at(end) - 1)));
   }
 }
 

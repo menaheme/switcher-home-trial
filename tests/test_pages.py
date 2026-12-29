@@ -142,7 +142,7 @@ class Pages(browser.PageTest):
 
     def test_no_season_without_an_ac(self):
         home = homes.lights_only("en")
-        home.entity("select.season", homes.PRODUCT, "cool", "AC season")
+        home.entity("select.season", homes.PRODUCT, "cool", "AC season", translation_key="season")
         self.show(home)
         self.assertEqual(self.page.locator(f"{CARD} .season").count(), 0)
 

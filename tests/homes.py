@@ -9,6 +9,9 @@ class Home:
         self.states, self.entities, self.devices, self.areas = {}, {}, {}, {}
         self.config = {"version": "2026.12.4", "components": ["scheduler", "hacs"], "time_zone": "Asia/Jerusalem", "country": "IL",
                        "latitude": 31, "longitude": 35}
+        for entity_id, state, more in (("sensor.day_type", "shabbat", {"attributes": {"tomorrow": "regular"}}), ("select.today", "auto", {}),
+                                       ("calendar.holidays", "off", {})):   # the tests' day is a Saturday
+            self.entity(entity_id, PRODUCT, state, entity_id, device="days", translation_key=entity_id.split(".")[1], **more)
 
     def t(self, he, en):
         return he if self.language == "he" else en
@@ -92,7 +95,7 @@ def big(language="he"):
     home.group("light.all_lamps", "group", home.t("כל המנורות", "All lamps"), lights)
     home.group("switch.upper_acs", PRODUCT, home.t("מזגנים למעלה", "Upper ACs"), acs[:3])
     home.group("switch.lower_acs", PRODUCT, home.t("מזגנים למטה", "Lower ACs"), acs[3:7])
-    home.entity("select.season", PRODUCT, "cool", "AC season")
+    home.entity("select.season", PRODUCT, "cool", "AC season", translation_key="season")
     home.device("heater", "Switcher Touch", "cellar")
     home.entity("switch.heater", SWITCHER, "off", home.t("דוד", "Boiler"), device="heater")
     home.entity("switch.heater_timed", PRODUCT, "off", home.t("דוד עם טיימר", "Boiler with timer"), device="heater")
@@ -121,5 +124,5 @@ def fresh(language="he", rooms=10, acs=8):
             home.ac(f"c{n}", home.t(f"מזגן {room}", f"{room} AC"))
             home.states[f"switch.c{n}"]["attributes"].update(on_mode="cool", on_temperature=24, on_fan="auto")
     if acs:
-        home.entity("select.season", PRODUCT, "cool", "AC season")
+        home.entity("select.season", PRODUCT, "cool", "AC season", translation_key="season")
     return home

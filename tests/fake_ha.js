@@ -8,7 +8,8 @@
 // FakeHA.calls: service calls. FakeHA.ran: actions a schedule ran. FakeHA.faults: { "<step>": what goes wrong }.
 window.FakeHA = (() => {
   const F = { calls: [], ran: [], cards: [], schedules: [], tags: {}, faults: {}, lag: 150, nextId: 1,
-    version: "www", backup: "daily", also: [], known: { devices: [], skipped: [], checked: {}, unusable: {}, without_codes: [] }, flows: {} };
+    version: "www", backup: "daily", also: [], known: { devices: [], skipped: [], checked: {}, unusable: {}, without_codes: [] }, flows: {},
+    holidays: [["Passover", "2027-04-22", "2027-04-23"], ["Rosh Hashana", "2027-10-02", "2027-10-04"]].map(([summary, start, end]) => ({ summary, start: { date: start }, end: { date: end } })) };
   const copy = (x) => JSON.parse(JSON.stringify(x));
   const later = (ms, f) => setTimeout(f, ms);
   const refuse = (message) => Promise.reject({ error: "Response error: 400", status_code: 400, body: { message: `Message format incorrect: ${message}` } });
@@ -88,6 +89,10 @@ window.FakeHA = (() => {
 
   function callApi(method, path, sent) {
     const data = sent && copy(sent), step = path.split("/")[1];
+    if (path.startsWith("calendars/")) {
+      F.asked.push({ type: path });
+      return F.faults.calendar ? Promise.reject({ error: "Response error: 500", body: { message: F.faults.calendar } }) : Promise.resolve(copy(F.holidays));
+    }
     if (F.faults[step] === "no answer") return Promise.reject({ error: "Request error", status_code: undefined, body: undefined });
     if (F.faults[step] === "no answer, but done") { delete F.faults[step]; callApi(method, path, sent); return Promise.reject({ error: "Request error" }); }
     if (path === "scheduler/add") {

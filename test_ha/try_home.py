@@ -13,6 +13,8 @@ import re
 import secrets
 import sys
 import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import aiohttp
 
@@ -160,7 +162,7 @@ class Acs:
         self.switch = {remote: by_id[i] for remote, i in ID.items() if i in by_id}
         self.climate = {remote: e["entity_id"] for remote, i in ID.items() for e in entities
                         if e["platform"] == SWITCHER and e["entity_id"].startswith("climate.") and e["unique_id"].startswith(f"{i}-")}
-        self.season = next((e for e in by_id.values() if e.startswith("select.")), None)
+        self.season = next((e for i, e in by_id.items() if i.endswith("-season")), None)
         return len(self.switch) == len(USABLE) and self.season and (await self.ha.state(self.season))["state"] in ("cool", "heat")
 
     def received(self):
@@ -213,6 +215,7 @@ async def main():
         await acs.codes("an AC after that", "switch.turn_off", acs.switch["FUJI7001"], {"FUJI7001": "off"})
         await rooms_and_names(ha)
         await not_for_others(ha)
+        gone = await days(ha)
 
         await ha.call("select.select_option", acs.season, option="heat")
         check("no errors in the log", await ha.errors(), [])
@@ -229,6 +232,8 @@ async def main():
         known = await ha.ws(type=f"{SETUP}/get")
         check("what the setup page remembers survives a restart", (known["devices"], known["skipped"], known["acs"][acs.climate["ELEC7001"]]["checked"]),
               (CONFIRMED, ["acs"], {"on": True, "off": False}))
+        check("what someone chose for today survives a restart", await day(ha), ("shabbat_eve", "shabbat", True))
+        check("a holiday that was removed stays away", gone in {e["uid"] for e in await holidays(ha)}, False)
         await removed(ha)
         check("no errors in the log after a restart", await ha.errors(), [])
 
@@ -546,6 +551,78 @@ async def not_for_others(ha):
         check(f"but not to {command}", (await guest.ws(type=f"{SETUP}/{command}", **data)).get("error"), "Unauthorized")
 
 
+async def day_entities(ha):
+    """{key: entity ID}"""
+    keys = ("day_type", "shabbat_eve", "shabbat", "holiday_eve", "holiday", "holy_day", "holy_day_eve", "holidays", "today")
+    found = {e["unique_id"].rsplit("-", 1)[-1]: e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["platform"] == PRODUCT}
+    return {key: found.get(key) for key in keys}
+
+
+async def day(ha):
+    """What today is, what tomorrow is, and whether someone chose it."""
+    state = await ha.state((await day_entities(ha))["day_type"])
+    return state["state"], state["attributes"]["tomorrow"], state["attributes"]["manual"]
+
+
+async def holidays(ha):
+    """The coming year's, asked for as the page does."""
+    now = datetime.now(ZoneInfo("UTC"))
+    start, end = (f"{when:%Y-%m-%dT%H:%M:%S.000Z}" for when in (now, now + timedelta(days=400)))
+    return await ha.http(f"/api/calendars/{(await day_entities(ha))['holidays']}?start={start}&end={end}")
+
+
+async def days(ha):
+    ids = await day_entities(ha)
+    check("the entities of the days", [key for key, entity_id in ids.items() if not entity_id], [])
+    check("they are called what they are", (ids["day_type"], ids["holidays"]), ("sensor.shabbat_and_holidays_day_type", "calendar.shabbat_and_holidays_holidays"))
+    before = await day(ha)
+
+    async def on():
+        return [key for key in ids if ids[key].startswith("binary_sensor.") and (await ha.state(ids[key]))["state"] == "on"]
+
+    also = {"shabbat_eve": ["holy_day_eve"], "holiday_eve": ["holy_day_eve"], "shabbat": ["holy_day"], "holiday": ["holy_day"]}
+    check("the sensors agree", await on(), [key for key in ids if key in [before[0], *also.get(before[0], [])] and ids[key].startswith("binary_sensor.")])
+    found = await holidays(ha)
+    check("the calendar holds the holidays", {e["summary"] for e in found},
+          {"Passover", "Seventh day of Passover", "Shavuot", "Rosh Hashana", "Yom Kippur", "Sukkot", "Simchat Torah"})
+
+    today = datetime.now(ZoneInfo((await ha.ws(type="get_config"))["time_zone"])).date()
+
+    async def event(what, uid=None, first=None, **more):
+        data = {} if first is None else {"event": {"dtstart": str(first), "dtend": str(first + timedelta(days=1)), "summary": "Made-up day", **more}}
+        return (await ha.ws(type=f"calendar/event/{what}", entity_id=ids["holidays"], **({"uid": uid} if uid else {}), **data) or {}).get("error")
+
+    async def made_up():
+        return [e for e in await holidays(ha) if e["summary"] == "Made-up day"]
+
+    check("a day is added", await event("create", first=today), None)
+    check("today is a holiday then", ((await day(ha))[0], (await ha.state(ids["holy_day"]))["attributes"]["reason"]), ("holiday", "holiday"))
+    check("and the calendar is on", (await ha.state(ids["holidays"]))["state"], "on")
+    added = await made_up()
+    check("it is in the calendar", [(e["start"], e["end"]) for e in added], [({"date": str(today)}, {"date": str(today + timedelta(days=1))})])
+    check("it is moved to tomorrow", await event("update", added[0]["uid"], today + timedelta(days=1)), None)
+    check("tomorrow is a holiday then", (await day(ha))[1], "holiday")
+    text = await event("create", first=today, rrule="FREQ=WEEKLY")
+    check("a repeating one is refused", bool(text and "Repeating events" in text) or text, True)
+    added = await made_up()
+    check("and nothing was added", len(added), 1)
+    check("the day is removed", await event("delete", added[0]["uid"]), None)
+    check("all is as it was", (await day(ha), await made_up()), (before, []))
+    gone = found[0]["uid"]
+    check("a holiday is removed", await event("delete", gone), None)
+    check("and no other", [e["uid"] for e in await holidays(ha)], [e["uid"] for e in found[1:]])
+    text = await event("delete", gone)
+    check("it can't be removed twice", bool(text and "isn't in the calendar" in text) or text, True)
+
+    await ha.call("select.select_option", ids["today"], option="holiday")
+    check("someone says it's a holiday", (await day(ha), await on()), (("holiday", (await day(ha))[1], True), ["holiday", "holy_day"]))
+    await ha.call("select.select_option", ids["today"], option="auto")
+    check("and that it goes by the calendar", (await day(ha))[::2], (before[0], False))
+    await ha.call("select.select_option", ids["today"], option="shabbat_eve")
+    check("after an eve comes its holy day", (await day(ha), await on()), (("shabbat_eve", "shabbat", True), ["shabbat_eve", "holy_day_eve"]))
+    return gone
+
+
 async def removed(ha):
     entry = next(e["entry_id"] for e in await ha.ws(type="config_entries/get") if e["domain"] == PRODUCT)
     await panel(ha, True, "the setup page is there after a restart")
@@ -553,11 +630,12 @@ async def removed(ha):
     await panel(ha, False, "it goes when the integration is disabled")
     await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by=None)
     await panel(ha, True, "and comes back")
-    stored = os.path.join(CONFIG, ".storage", f"{PRODUCT}.setup")
-    check("what it remembers is stored", os.path.exists(stored))
+    stored = [os.path.join(CONFIG, ".storage", f"{PRODUCT}.{name}") for name in ("setup", "days")]
+    check("what it remembers is stored", [os.path.exists(path) for path in stored], [True, True])
     await ha.http(f"/api/config/config_entries/entry/{entry}", method="DELETE")
     await panel(ha, False, "it goes when the integration is removed")
-    check("with what it remembered", os.path.exists(stored), False)
+    check("with what it remembered", [os.path.exists(path) for path in stored], [False, False])
+    check("and its entities", [e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["platform"] == PRODUCT], [])
 
 
 asyncio.run(main())

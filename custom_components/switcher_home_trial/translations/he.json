@@ -57,8 +57,32 @@
       "boiler": { "name": "עם טיימר" }
     },
     "select": {
-      "season": { "name": "עונת מזגנים", "state": { "cool": "קירור", "heat": "חימום" } }
+      "season": { "name": "עונת מזגנים", "state": { "cool": "קירור", "heat": "חימום" } },
+      "today": {
+        "name": "היום הוא",
+        "state": { "auto": "לפי היומן", "regular": "יום רגיל", "shabbat_eve": "ערב שבת", "shabbat": "שבת", "holiday_eve": "ערב חג", "holiday": "חג" }
+      }
+    },
+    "sensor": {
+      "day_type": {
+        "name": "סוג היום",
+        "state": { "regular": "יום רגיל", "shabbat_eve": "ערב שבת", "shabbat": "שבת", "holiday_eve": "ערב חג", "holiday": "חג" }
+      }
+    },
+    "binary_sensor": {
+      "shabbat_eve": { "name": "ערב שבת" },
+      "shabbat": { "name": "שבת" },
+      "holiday_eve": { "name": "ערב חג" },
+      "holiday": { "name": "חג" },
+      "holy_day": { "name": "שבת או חג" },
+      "holy_day_eve": { "name": "ערב שבת או חג" }
+    },
+    "calendar": {
+      "holidays": { "name": "חגים" }
     }
+  },
+  "device": {
+    "days": { "name": "שבת וחגים" }
   },
   "selector": {
     "mode": {

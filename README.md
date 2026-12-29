@@ -20,16 +20,20 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - **A boiler that turns itself off:** its switch here always sends the Switcher a time to turn off, 150 minutes unless you set less in the
   options. It works even if Home Assistant has stopped. Home Assistant's own switch for the boiler doesn't do that.
 - **A lamp with two wall switches is shown once:** choose the second switch in the options, and it is hidden.
-- **A setup page**, "Home setup" in the sidebar, for administrators. It has five steps, in any order and as often as needed:
+- **A setup page**, "Home setup" in the sidebar, for administrators. It has six steps, in any order and as often as needed:
   - what is still missing (version, Switcher, Scheduler, location, backup), and where to fix it;
   - the devices that were found;
   - names and rooms: it suggests a room from each device's name. "Which lamp is this?" switches a lamp for 10 seconds and
     finds its second wall switch;
   - a check of each AC, with someone standing next to it: on, another temperature, off;
   - groups: it suggests one for each room's lights and one for all ACs that work. You can also make groups of your own, choose what is in
-    each, and rename or remove them. When a light moves to another room, it offers to update both rooms' groups.
+    each, and rename or remove them. When a light moves to another room, it offers to update both rooms' groups;
+  - Shabbat and holidays: what today and tomorrow are, and the coming year's holidays.
 
   It suggests, and changes only what you confirm. Nothing changes in the Switcher app.
+- **It knows Shabbat, holidays and their eves,** as they are kept in Israel. The holidays are computed, so they don't run out and nothing is
+  downloaded. They are in a calendar where you can add, change and remove days. There is a sensor for each kind of day, for automations,
+  and one choice of what today is, for a day the calendar doesn't know.
 - **Devices card:** lights, ACs, groups and other Switcher devices, sorted by Home Assistant's areas.
 - **Schedule card:** creates a schedule in the [Scheduler component](https://github.com/nielsfaber/scheduler-component). It is always
   created turned off.
@@ -43,7 +47,8 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - An AC receives infrared codes and doesn't answer, so Home Assistant shows what was sent, not what the AC did.
 - Turning a boiler on again while it is on starts its time anew. Turned on at the wall or in the app, only the Switcher app's own limit applies.
 - A group holds only lights, or only ACs. Boilers, plugs and shutters can't be in one.
-- The setup page doesn't set up schedules yet, and there is no holiday calendar or holiday guard.
+- A day runs from midnight to midnight. Candle-lighting times aren't used.
+- The setup page doesn't set up schedules yet, schedules can't depend on the kind of day yet, and there is no holiday guard.
 
 ## Try it on a test Home Assistant
 

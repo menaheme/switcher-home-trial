@@ -16,9 +16,10 @@ from homeassistant.loader import async_get_integration
 
 from . import ac_commands, ac_settings, setup_page
 from .const import DOMAIN, HAS_SETTINGS, SERVICE_TURN_ON_WITH
+from .days import Days, async_forget as async_forget_days
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.SELECT, Platform.SWITCH]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 SERVED = f"{DOMAIN}_served"
 
 
@@ -34,8 +35,9 @@ TURN_ON_WITH = {
 
 @dataclass
 class Found:
-    """The ACs and boilers found so far, by Switcher device ID."""
+    """The days, and the ACs and boilers found so far, by Switcher device ID."""
 
+    days: Days
     switches: dict = field(default_factory=dict)   # of the ACs
     boilers: dict = field(default_factory=dict)
     unusable: dict = field(default_factory=dict)   # why there is no switch (ac_commands.why_unusable)
@@ -50,7 +52,10 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    entry.runtime_data = Found()
+    days = Days(hass)
+    await days.async_load()
+    entry.runtime_data = Found(days)
+    entry.async_on_unload(days.async_follow_the_clock())
     files = await _serve_files(hass)
     cards = f"{files}/home-cards.js"
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -69,6 +74,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     setup_page.async_hide(hass)
     await setup_page.async_forget(hass)
+    await async_forget_days(hass)
 
 
 async def _serve_files(hass: HomeAssistant) -> str:

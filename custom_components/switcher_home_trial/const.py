@@ -13,3 +13,4 @@ SERVICE_TURN_ON_WITH = "turn_on_with"
 HAS_SETTINGS = 1            # the feature of a switch that takes that action: an AC or a group, not a boiler
 BOILER_MINUTES = 150        # unless less is chosen; Home Assistant's own action takes no more
 SIGNAL_SEASON = f"{DOMAIN}_season"   # the season was changed
+SIGNAL_DAYS = f"{DOMAIN}_days"       # what a day is may have changed

@@ -65,6 +65,6 @@ export function discover(hass) {
   const rooms = [...areas, null]
     .map((id) => ({ id, name: id ? hass.areas[id].name : null, items: items.filter((i) => room(i) === id && (id || !isGroup(i))) }))
     .filter((r) => r.items.length);
-  const season = items.some((i) => i.kind === "ac" && i.entity) && of(PRODUCT, "select")[0]?.entity_id;
+  const season = items.some((i) => i.kind === "ac" && i.entity) && of(PRODUCT, "select").find((e) => e.translation_key === "season")?.entity_id;
   return { rooms, whole: items.filter((i) => isGroup(i) && !room(i)), season: season || null };
 }

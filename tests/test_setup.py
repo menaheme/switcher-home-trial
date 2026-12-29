@@ -89,9 +89,12 @@ class Setup(browser.PageTest):
                 for _ in range(rooms + (acs > 1)):
                     self.page.locator("[data-id^='create-']").first.click()
                     self.until(f"() => {IDLE}")
+                self.tap("next")
                 self.seen(home.t("ההגדרה הושלמה", "Setup is finished"))
+                self.assertEqual(self.at("next").count(), 0)
+                self.fits()
                 self.shot(f"setup-end-{language}-{rooms}")
-                self.assertEqual(self.done(), ["check", "devices", "names", "acs", "groups"])
+                self.assertEqual(self.done(), ["check", "devices", "names", "acs", "groups", "days"])
                 found = self.js("() => P.discover(FakeHA.hass)")
                 self.assertEqual([[i["kind"] for i in r["items"]].count("light_group") for r in found["rooms"]], [1] * rooms)
                 self.assertEqual([len(g["members"]) for g in found["whole"]], [acs] * (acs > 1))
@@ -245,6 +248,7 @@ class Setup(browser.PageTest):
         self.until("() => !document.querySelector('%s').shadowRoot.querySelector(\"[data-id^='create-']\")" % PAGE)
         groups = [[i["name"], i["area"]] for r in self.js("() => P.discover(FakeHA.hass)")["rooms"] for i in r["items"] if i["kind"] == "light_group"]
         self.assertIn(["Desk", "study"], groups)
+        self.go("days")
         self.seen("Not finished yet: Devices")
 
     def group(self, name):
@@ -370,8 +374,45 @@ class Setup(browser.PageTest):
         self.assertEqual(len(self.group("All garden")[2]), 2)
 
     def test_last_step_says_what_is_left(self):
-        self.show(homes.fresh("he", 2, 2), "groups")
-        self.seen("עוד לא הושלם: מכשירים, חדרים, מזגנים")
+        self.show(homes.fresh("he", 2, 2), "days")
+        self.seen("עוד לא הושלם: מכשירים, חדרים, מזגנים, קבוצות")
+
+    def test_days(self):
+        self.show(homes.one_light("en"), "days")
+        self.seen("Passover")
+        text = lambda row: self.row(row).inner_text().split("\n")   # noqa: E731
+        self.assertEqual([text(r)[-1] for r in ("today", "tomorrow", "holiday-0")], ["Shabbat", "Regular day", "Thu, April 22, 2027"])
+        self.assertRegex(text("holiday-1")[-1], "Oct.* 2.*Oct.* 3, 2027")   # the day it ends on isn't in it
+        self.shot("setup-days-en")
+        choice = self.at("choose-day")
+        self.assertEqual(choice.input_value(), "auto")
+        choice.select_option("holiday_eve")
+        self.assertEqual(self.calls(), [["select.select_option", {"entity_id": "select.today", "option": "holiday_eve"}]])
+        before = len(self.asked("Z"))
+        self.js("() => FakeHA.set({ 'select.today': 'holiday_eve', 'sensor.day_type': 'holiday_eve' })")
+        self.assertEqual((text("today")[-1], choice.input_value()), ("Holiday eve", "holiday_eve"))
+        self.assertEqual(len(self.asked("Z")), before + 1)   # another day: the year is asked for again
+        self.js("() => { FakeHA.faults.service = 'broken'; }")
+        choice.select_option("auto")
+        self.seen("broken")
+        self.assertEqual(choice.input_value(), "holiday_eve")   # as it still is
+
+    def test_holidays_that_can_not_be_read(self):
+        self.show(homes.one_light("he"), "days", before="FakeHA.faults.calendar = 'broken'")
+        self.seen("broken")
+        self.js("() => { FakeHA.faults = {}; FakeHA.holidays = []; }")
+        self.tap("retry-holidays")
+        self.seen("אין חגים ביומן")
+        self.assertEqual(self.at("retry-holidays").count(), 0)
+
+    def test_no_days_yet(self):
+        home = homes.one_light("en")
+        for gone in ("sensor.day_type", "select.today", "calendar.holidays"):
+            del home.states[gone]
+        self.show(home, "days")
+        self.seen("Not ready yet")
+        self.assertNotIn("days", self.done())
+        self.assertEqual(self.at("choose-day").count(), 0)
 
     def test_opens_where_it_was_left(self):
         self.show(homes.one_light(), "names")

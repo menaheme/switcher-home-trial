@@ -57,8 +57,32 @@
       "boiler": { "name": "with timer" }
     },
     "select": {
-      "season": { "name": "AC season", "state": { "cool": "Cooling", "heat": "Heating" } }
+      "season": { "name": "AC season", "state": { "cool": "Cooling", "heat": "Heating" } },
+      "today": {
+        "name": "Today is",
+        "state": { "auto": "By the calendar", "regular": "Regular day", "shabbat_eve": "Shabbat eve", "shabbat": "Shabbat", "holiday_eve": "Holiday eve", "holiday": "Holiday" }
+      }
+    },
+    "sensor": {
+      "day_type": {
+        "name": "Day type",
+        "state": { "regular": "Regular day", "shabbat_eve": "Shabbat eve", "shabbat": "Shabbat", "holiday_eve": "Holiday eve", "holiday": "Holiday" }
+      }
+    },
+    "binary_sensor": {
+      "shabbat_eve": { "name": "Shabbat eve" },
+      "shabbat": { "name": "Shabbat" },
+      "holiday_eve": { "name": "Holiday eve" },
+      "holiday": { "name": "Holiday" },
+      "holy_day": { "name": "Shabbat or holiday" },
+      "holy_day_eve": { "name": "Eve of Shabbat or holiday" }
+    },
+    "calendar": {
+      "holidays": { "name": "Holidays" }
     }
+  },
+  "device": {
+    "days": { "name": "Shabbat and holidays" }
   },
   "selector": {
     "mode": {

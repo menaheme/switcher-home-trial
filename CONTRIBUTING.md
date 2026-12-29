@@ -48,7 +48,9 @@ In `custom_components/switcher_home_trial/`:
 - `ac_commands.py`: AC on (one code with the whole preset) and off, and what a remote has codes for.
 - `ac_settings.py`: what "on" means for an AC: its saved setting, the season, and what was asked for once. Refuses what has no code.
 - `switch.py`: one switch per Breeze AC and per boiler found by Home Assistant's own Switcher integration, and one per AC group.
-- `select.py`: the season, cooling or heating.
+- `select.py`: the season, cooling or heating, and what today is.
+- `day_kinds.py`: which days are Shabbat, a holiday or an eve, and the holidays' dates. `days.py`: what is saved about them. `sensor.py`,
+  `binary_sensor.py` and `calendar.py`: how Home Assistant shows them.
 - `config_flow.py`: adding it asks nothing; its options set an AC's "on" and a boiler's time, add, replace or remove an AC group, and hide
   linked wall switches.
 - `setup_page.py`: the setup page's place in the sidebar, what it remembers, and finding a lamp by switching it.
@@ -57,5 +59,5 @@ In `custom_components/switcher_home_trial/`:
 - `www/schedules.js`: creates a Scheduler schedule that is off and has never run, and reads it back.
 - `www/page.js`: what the cards and the setup page share: their look, and drawing them again when Home Assistant changes.
 - `www/home-cards.js`: the devices page, and a form that creates one schedule.
-- `www/setup.js`: the setup page's five steps. `www/setup-actions.js`: what it changes in Home Assistant. `www/rooms.js`: suggests a room
+- `www/setup.js`: the setup page's six steps. `www/setup-actions.js`: what it changes in Home Assistant. `www/rooms.js`: suggests a room
   from a device's name.
