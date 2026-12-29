@@ -427,8 +427,23 @@ async def find_lamp(ha):
     check("goes off and on again", [(e["id"], e["value"]) for e in sent], [(LAMP, "00"), (LAMP, "01")])
     check("it wasn't switched right after it went on", len(sent) == 2 and sent[0]["at"] - start > 7)
     await ha.call("light.turn_off", lamp)
+
+    before = len(log())
+    await asyncio.gather(ha.ws(type=f"{SETUP}/flash", entity_id=lamp), disconnect(ha, 18, 5))   # it's off for 10 seconds first, then on for 10
+    sent = [e for e in log()[before:] if e["what"] == "command"]
+    check("a lamp that disconnects is switched back once it's there again", [(e["id"], e["value"]) for e in sent], [(LAMP, "01"), (LAMP, "00")])
+    check("after it disconnected", len(sent) == 2 and sent[1]["at"] - sent[0]["at"] > 11)
     text = (await ha.ws(type=f"{SETUP}/flash", entity_id="light.no_such")).get("error")
     check("only a Switcher light", bool(text and "isn't a Switcher light" in text) or text, True)
+
+
+async def disconnect(ha, after, seconds):
+    """The whole Switcher integration."""
+    entry = next(e["entry_id"] for e in await ha.ws(type="config_entries/get") if e["domain"] == SWITCHER)
+    await asyncio.sleep(after)
+    await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by="user")
+    await asyncio.sleep(seconds)
+    await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by=None)
 
 
 async def later(seconds, work):

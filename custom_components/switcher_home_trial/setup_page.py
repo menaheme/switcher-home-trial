@@ -27,6 +27,7 @@ PAGE = f"{DOMAIN}_setup"
 CHECKS = ("on", "temperature", "off")
 REST_S = 10       # between two switches of a light
 FOLLOW_S = 6      # how long a linked light may take to report
+RETURN_S = 60     # how long to wait for a light that disconnected before it was switched back
 
 
 @callback
@@ -129,8 +130,7 @@ class SetupPage:
                 await asyncio.sleep(REST_S)
                 during = self._states(others)
             finally:   # also when switching it failed half way
-                if self._states([entity_id]) != {entity_id: was}:
-                    await self._switch(entity_id, was, context)
+                await self._switch_back(entity_id, was, context)
             followed = {i: before[i] for i in others if {before[i], during[i]} == {STATE_ON, STATE_OFF}}
             for _ in range(FOLLOW_S if followed else 0):
                 if self._states(followed) == followed:
@@ -150,6 +150,17 @@ class SetupPage:
         if state is None or state.state not in (STATE_ON, STATE_OFF):
             raise NotNow("not_connected", f"{entity_id} isn't connected")
         return state
+
+    async def _switch_back(self, entity_id, was, context):
+        """Waits for a light that isn't connected, for example while Home Assistant reloads the Switcher integration."""
+        for _ in range(RETURN_S):
+            try:
+                if self._connected(entity_id).state != was:
+                    await self._switch(entity_id, was, context)
+                return
+            except NotNow:
+                await asyncio.sleep(1)
+        raise NotNow("not_switched_back", f"{entity_id} disconnected before it was switched back. Check whether it should be {was}")
 
     async def _switch(self, entity_id, to, context):
         await self.hass.services.async_call("light", f"turn_{to}", {ATTR_ENTITY_ID: entity_id}, blocking=True, context=context)
