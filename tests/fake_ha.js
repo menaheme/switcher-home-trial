@@ -2,9 +2,13 @@
 // Scheduler component 3.3.9 (const.py, store.py, __init__.py, switch.py, timer.py). It isn't the component:
 // that is tested only in a running Home Assistant.
 //
+// The registries, the forms for groups and the product's own commands (setup_page.py) answer as the real ones do, as far as
+// the setup page uses them.
+//
 // FakeHA.calls: service calls. FakeHA.ran: actions a schedule ran. FakeHA.faults: { "<step>": what goes wrong }.
 window.FakeHA = (() => {
-  const F = { calls: [], ran: [], cards: [], schedules: [], tags: {}, faults: {}, lag: 150, nextId: 1 };
+  const F = { calls: [], ran: [], cards: [], schedules: [], tags: {}, faults: {}, lag: 150, nextId: 1,
+    backup: "daily", also: [], known: { devices: [], skipped: [], checked: {}, unusable: {} }, flows: {} };
   const copy = (x) => JSON.parse(JSON.stringify(x));
   const later = (ms, f) => setTimeout(f, ms);
   const refuse = (message) => Promise.reject({ error: "Response error: 400", status_code: 400, body: { message: `Message format incorrect: ${message}` } });
@@ -14,9 +18,10 @@ window.FakeHA = (() => {
     F.hass = { ...F.world, callService, callApi, callWS };
     for (const card of F.cards) card.hass = F.hass;
   };
-  F.mount = (tag) => {
+  F.mount = (tag, props = {}) => {
     const card = document.createElement(tag);
     card.setConfig({ type: `custom:${tag}` });
+    Object.assign(card, props);
     document.getElementById("app").append(card);
     card.hass = F.hass;
     F.cards.push(card);
@@ -27,6 +32,11 @@ window.FakeHA = (() => {
     F.world = { ...F.world, states: all };
     F.build();
   };
+  // Changes one thing in a registry ("entities", "devices" or "areas") or in "states", and tells the page a moment later
+  F.put = (where, id, change) => later(F.lag, () => {
+    F.world = { ...F.world, [where]: { ...F.world[where], [id]: { ...F.world[where][id], ...change } } };
+    F.build();
+  });
 
   function callService(domain, service, data) {
     F.calls.push([`${domain}.${service}`, copy(data)]);
@@ -74,7 +84,7 @@ window.FakeHA = (() => {
   const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_") || "x";
 
   function callApi(method, path, sent) {
-    const data = copy(sent), step = path.split("/")[1];
+    const data = sent && copy(sent), step = path.split("/")[1];
     if (F.faults[step] === "no answer") return Promise.reject({ error: "Request error", status_code: undefined, body: undefined });
     if (F.faults[step] === "no answer, but done") { delete F.faults[step]; callApi(method, path, sent); return Promise.reject({ error: "Request error" }); }
     if (path === "scheduler/add") {
@@ -93,15 +103,75 @@ window.FakeHA = (() => {
       }
     } else if (path === "scheduler/remove") {
       if (F.faults.remove !== "ignored") F.schedules = F.schedules.filter((x) => x.schedule_id !== data.schedule_id);
-    } else return refuse(path);
+    } else return form(method, path, data);
     return Promise.resolve({ success: true });
   }
 
   function callWS(msg) {
-    if (msg.type !== "scheduler") return Promise.reject({ code: "unknown_command", message: msg.type });
+    if (msg.type !== "scheduler") return other(msg);
     // Until it was added, a schedule is listed with nothing but these
     return Promise.resolve(copy(F.schedules.map(({ listed, ...s }) => (listed ? { next_entries: [], timestamps: [], ...s }
       : { next_entries: [], timestamps: [], name: "", entity_id: s.entity_id, tags: [] }))));
+  }
+
+  // --- registries, groups, and setup_page.py ---
+  function other(msg) {
+    const { type, ...data } = copy(msg), w = F.world;
+    F.asked.push(msg);
+    if (F.faults[type]) return Promise.reject({ code: "unknown_error", message: F.faults[type] });
+    const rename = (id, name) => F.put("states", id, { attributes: { ...w.states[id].attributes, friendly_name: name } });
+    switch (type) {
+      case "backup/config/info": return Promise.resolve({ config: { schedule: { recurrence: F.backup } } });
+      case "config/area_registry/list": return Promise.resolve(Object.values(w.areas));
+      case "config/area_registry/create": {
+        const area = { area_id: `area_${F.nextId++}`, name: data.name };
+        F.put("areas", area.area_id, area);
+        return Promise.resolve(area);
+      }
+      case "config/device_registry/update": {
+        const { device_id, ...change } = data;
+        F.put("devices", device_id, change);
+        if ("name_by_user" in change) {
+          for (const e of Object.values(w.entities)) if (e.device_id === device_id && !e.name) rename(e.entity_id, change.name_by_user || w.devices[device_id].name);
+        }
+        return Promise.resolve({});
+      }
+      case "config/entity_registry/update": {
+        const { entity_id, hidden_by, ...change } = data;
+        F.put("entities", entity_id, hidden_by === undefined ? change : { ...change, hidden: !!hidden_by });
+        return Promise.resolve({});
+      }
+      case "config/entity_registry/list": return Promise.resolve(Object.values(w.entities));
+      case "config_entries/get": return Promise.resolve([{ entry_id: "product" }]);
+      case "switcher_home_trial/setup/save":
+        if (data.ac) F.known.checked[data.ac.entity_id] = data.ac.checked;
+        for (const k of ["devices", "skipped"]) if (data[k]) F.known[k] = data[k];   // and the same answer as get
+      case "switcher_home_trial/setup/get": {
+        const acs = Object.values(w.entities).filter((e) => e.entity_id.startsWith("climate."));
+        return Promise.resolve(copy({ loaded: true, devices: F.known.devices, skipped: F.known.skipped, acs: Object.fromEntries(acs.map(({ entity_id: id }) => (
+          [id, { unusable: F.known.unusable[id] || null, other_temperature: 22, checked: F.known.checked[id] || {} }]))) }));
+      }
+      case "switcher_home_trial/setup/flash": return new Promise((done) => later(1000, () => done({ also: F.also })));
+      default: return Promise.reject({ code: "unknown_command", message: type });
+    }
+  }
+  F.asked = [];
+
+  function form(method, path, data) {
+    const at = path.replace(/^config\/config_entries\//, "").split("/"), options = at[0] === "options", id = at[options ? 2 : 1];
+    if (method === "DELETE") { delete F.flows[id]; return Promise.resolve({}); }
+    if (!id) {
+      F.flows[F.nextId] = { handler: data.handler };
+      return Promise.resolve({ type: "menu", flow_id: String(F.nextId++) });
+    }
+    const flow = F.flows[id];
+    if (!flow || F.faults.form) return Promise.reject({ error: "Response error: 400", body: { message: F.faults.form || "Invalid flow specified" } });
+    if (data.next_step_id) { flow.step = data.next_step_id; return Promise.resolve({ type: "form", flow_id: id }); }
+    delete F.flows[id];
+    const members = data.entities || data.entity_id, entity_id = `${options ? "switch" : "light"}.made_${id}`;
+    F.put("states", entity_id, { entity_id, state: "off", attributes: { friendly_name: data.name, entity_id: members } });
+    F.put("entities", entity_id, { entity_id, platform: options ? "switcher_home_trial" : "group", config_entry_id: `entry_${id}`, device_id: null, area_id: null });
+    return Promise.resolve({ type: "create_entry", result: options ? true : { entry_id: `entry_${id}` } });
   }
   return F;
 })();

@@ -48,7 +48,11 @@ In `custom_components/switcher_home_trial/`:
 - `select.py`: the season, cooling or heating.
 - `config_flow.py`: adding it asks nothing; its options set an AC's "on" and a boiler's time, add, replace or remove an AC group, and hide
   linked wall switches.
+- `setup_page.py`: the setup page's place in the sidebar, what it remembers, and finding a lamp by switching it.
 - `__init__.py`: also serves the cards in `www/` to every page, and adds the action `turn_on_with` (`services.yaml`).
 - `www/discover.js`: a home's rooms, lights, groups and ACs, read from Home Assistant's areas, devices and entities.
 - `www/schedules.js`: creates a Scheduler schedule that is off and has never run, and reads it back.
+- `www/page.js`: what the cards and the setup page share: their look, and drawing them again when Home Assistant changes.
 - `www/home-cards.js`: the devices page, and a form that creates one schedule.
+- `www/setup.js`: the setup page's five steps. `www/setup-actions.js`: what it changes in Home Assistant. `www/rooms.js`: suggests a room
+  from a device's name.

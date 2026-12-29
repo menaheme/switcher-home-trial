@@ -70,6 +70,24 @@ class Preset(unittest.TestCase):
             sent(remote, temperature=30)
 
 
+class OtherTemperature(unittest.TestCase):
+    def other(self, remote, season="cool", **saved):
+        return S.other_temperature(remote, S.setting_of(remote, saved), season)
+
+    def test_about_two_degrees_away(self):
+        self.assertEqual((self.other(ALL), self.other(ALL, "heat"), self.other(ALL, cool=16)), (22, 21, 18))
+        self.assertEqual(self.other(F.remote_with(*F.codes("ar", range(23, 26)))), 23)
+
+    def test_only_with_the_same_fan_and_swing(self):
+        remote = F.remote_with(*F.codes("ar", range(16, 31)))
+        del remote._ir_wave_map["ar22_f0"]
+        self.assertEqual((self.other(remote), self.other(remote, fan="low")), (26, 22))
+
+    def test_none(self):
+        for remote, season in ((DRY_FAN, "cool"), (COOL_ONLY, "heat"), (F.remote_with("ar24"), "cool")):
+            self.assertIsNone(self.other(remote, season))
+
+
 class Form(unittest.TestCase):
     def test_offers_only_real_choices(self):
         self.assertEqual({k: list(v) for k, v in S.offered(ALL).items()},

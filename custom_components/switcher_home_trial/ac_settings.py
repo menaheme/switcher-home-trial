@@ -8,6 +8,8 @@ never offered, and never sent as something else without a word (ac_commands.py, 
 Imports no Home Assistant, so it can be tested without it.
 """
 
+from dataclasses import replace
+
 from aioswitcher.device import ThermostatFanLevel, ThermostatMode
 
 from .ac_commands import Preset, can_send, choices
@@ -62,6 +64,17 @@ def preset(remote, setting, season, mode=None, temperature=None, fan=None, swing
                 return sent
     asked = [name, f"{degrees}°" if has.temperatures else "", f"{fan} fan" if fan else "", "swing" if swing else ""]
     raise NotPossible(f"its remote has no code for {', '.join(a for a in asked if a)}")
+
+
+def other_temperature(remote, setting, season) -> int | None:
+    """Another temperature to check an AC with, about 2 degrees from its own. None if it has no other."""
+    try:
+        own = preset(remote, setting, season)
+    except NotPossible:
+        return None
+    others = [t for t in _choices(remote)[own.mode.name.lower()].temperatures
+              if t != own.temperature and can_send(remote, replace(own, temperature=t))]
+    return min(others, key=lambda t: (abs(abs(t - own.temperature) - 2), t), default=None)
 
 
 def offered(remote) -> dict:

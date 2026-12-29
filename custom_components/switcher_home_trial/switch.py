@@ -95,6 +95,13 @@ def _group_id(entry, name):
     return f"{entry.entry_id}-group-{name}"
 
 
+def switcher_id(hass, entity_id):
+    """The Switcher device ID of the device an entity belongs to, or None."""
+    entity = er.async_get(hass).async_get(entity_id)
+    device = entity and entity.device_id and dr.async_get(hass).async_get(entity.device_id)
+    return next((i for d, i in device.identifiers if d == SWITCHER), None) if device else None
+
+
 class SwitcherSwitch(SwitchEntity):
     """Follows one Switcher, also when the Switcher integration is reloaded."""
 
@@ -289,9 +296,7 @@ class AcGroup(SwitchEntity):
             raise HomeAssistantError("; ".join(str(e) for e in failed))
 
     async def _one(self, entity_id, name, asked):
-        entity = er.async_get(self.hass).async_get(entity_id)
-        device = entity and entity.device_id and dr.async_get(self.hass).async_get(entity.device_id)
-        device_id = next((i for d, i in device.identifiers if d == SWITCHER), None) if device else None
+        device_id = switcher_id(self.hass, entity_id)
         if device_id in self._acs.unusable:
             raise HomeAssistantError(f"{entity_id} can't be controlled: see Settings > Repairs")
         ac = self._acs.switches.get(device_id)

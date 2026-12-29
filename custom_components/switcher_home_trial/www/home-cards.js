@@ -2,11 +2,10 @@
 // (switcher-home-trial-schedule). Rooms and devices come from discover.js; nothing about a home is written here.
 // Hebrew or English follows Home Assistant's language. Device and room names are shown as Home Assistant has them.
 
-import { discover } from "./discover.js";
+import { GONE, HomeCard, STYLE, el, pick } from "./page.js";
 import { createSchedule } from "./schedules.js";
 
 const WAIT_MS = { ac: 20000, ac_group: 20000, other: 10000 };   // how long a device may take to report the new state
-const GONE = ["unavailable", "unknown"];
 
 const TEXT = {
   he: {
@@ -14,42 +13,26 @@ const TEXT = {
     some: (n, all) => `${n} מתוך ${all}`, notSet: "עוד לא הוגדר", busy: "שולח…", failed: "אין תגובה", rejected: "הפקודה נכשלה",
     empty: "לא נמצאו מכשירי Switcher", device: "מכשיר", action: "פעולה", turnOn: "הדלקה", turnOff: "כיבוי", doOpen: "פתיחה", doClose: "סגירה",
     time: "שעה", days: "ימים", daily: "כל יום", shabbat: "שבת", create: "יצירה (כבוי)", made: (n) => `נוצר, כבוי: ${n}`,
-    left: (n) => `נשאר תזמון שצריך למחוק ביד: ${n}`, notMade: "לא נוצר", season: "המזגנים נדלקים על", cool: "קירור", heat: "חימום",
+    left: (n) => `נשאר תזמון שצריך למחוק ביד: ${n}`, notMade: "לא נוצר",
   },
   en: {
     all: "Whole home", noRoom: "No room", on: "On", off: "Off", open: "Open", closed: "Closed", gone: "Not connected",
     some: (n, all) => `${n} of ${all}`, notSet: "Not set up yet", busy: "Sending…", failed: "No response", rejected: "The command failed",
     empty: "No Switcher devices found", device: "Device", action: "Action", turnOn: "Turn on", turnOff: "Turn off", doOpen: "Open", doClose: "Close",
     time: "Time", days: "Days", daily: "Every day", shabbat: "Shabbat", create: "Create (off)", made: (n) => `Created, off: ${n}`,
-    left: (n) => `A schedule was left that has to be deleted by hand: ${n}`, notMade: "Not created", season: "ACs turn on with", cool: "Cooling",
-    heat: "Heating",
+    left: (n) => `A schedule was left that has to be deleted by hand: ${n}`, notMade: "Not created",
   },
 };
-const isHebrew = (hass) => /^(he|iw)/.test(hass.language || "");
-const textFor = (hass) => TEXT[isHebrew(hass) ? "he" : "en"];
+const textFor = (hass) => pick(TEXT, hass);
 
-const STYLE = `
-  :host { display: block; color: var(--primary-text-color); }
-  * { box-sizing: border-box; }
-  .wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
-  h2 { margin: 0 4px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
-  .list { border: 1px solid var(--divider-color); border-radius: 14px; overflow: hidden; background: var(--card-background-color); }
+const CARDS_STYLE = `${STYLE}
   .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px; border: 0; text-align: start;
     font: inherit; color: inherit; background: none; cursor: pointer; }
   .row + .row { border-top: 1px solid var(--divider-color); }
   .row:disabled { cursor: default; color: var(--secondary-text-color); }
   .row:focus-visible, form :focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
-  .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .state { flex: none; font-size: 13px; color: var(--secondary-text-color); }
   .row[aria-pressed="true"] .state { color: var(--primary-color); font-weight: 600; }
-  .row[data-problem] .state, .season [role="alert"] { color: var(--error-color, #b42318); }
-  .season { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 4px; font-size: 14px; }
-  .season .name { flex: 1 0 auto; }
-  .season button { font: inherit; min-height: 44px; min-width: 84px; padding: 0 12px; border-radius: 22px; border: 1px solid var(--divider-color);
-    color: inherit; background: var(--card-background-color); cursor: pointer; }
-  .season button[aria-pressed="true"] { color: var(--text-primary-color, #fff); background: var(--primary-color); border-color: var(--primary-color); }
-  .season button:disabled { opacity: .6; cursor: default; }
-  .season button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .row[data-problem] .state { color: var(--error-color, #b42318); }
   form { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--divider-color); border-radius: 14px; background: var(--card-background-color); }
   label { display: grid; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
   select, input, form button { font: inherit; min-height: 44px; padding: 0 10px; width: 100%; border-radius: 8px; border: 1px solid var(--divider-color);
@@ -60,36 +43,9 @@ const STYLE = `
 
 const isOn = (state) => !GONE.includes(state) && state !== "off" && state !== "closed";
 
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-
-class HomeCard extends HTMLElement {
-  setConfig(config) { this.config = config; }
-
-  set hass(hass) {
-    const old = this._hass;
-    this._hass = hass;
-    if (old && old.states === hass.states && old.entities === hass.entities && old.devices === hass.devices && old.areas === hass.areas
-      && old.language === hass.language) return;
-    this.dir = isHebrew(hass) ? "rtl" : "ltr";
-    this.home = discover(hass);
-    this.changed();
-  }
-
-  get root() {
-    if (!this.shadowRoot) this.attachShadow({ mode: "open" }).append(el("style", { textContent: STYLE }), el("div", { className: "wrap" }));
-    return this.shadowRoot.querySelector(".wrap");
-  }
-
-  getCardSize() { return 6; }
-}
-
 class DevicesCard extends HomeCard {
+  static style = CARDS_STYLE;
   pending = new Map();    // item id -> { on, timer } while a command is on its way
-  problems = new Map();   // item id -> text, until the next tap or the next change of that device
 
   changed() {
     for (const [id, { on }] of this.pending) {
@@ -148,38 +104,6 @@ class DevicesCard extends HomeCard {
     if (problem) { this.problems.set(id, problem); this.draw(); }
   }
 
-  // Changes what the ACs get the next time they are turned on. Sends nothing to them now.
-  async choose(option) {
-    const id = this.home.season;
-    this.problems.delete(id);
-    this.draw();
-    try {
-      await this._hass.callService("select", "select_option", { entity_id: id, option });
-    } catch (e) {
-      this.problems.set(id, textFor(this._hass).rejected);
-      this.draw();
-    }
-  }
-
-  season(look) {
-    const t = textFor(this._hass);
-    const button = (option) => {
-      const b = el("button", { type: "button", textContent: t[option], disabled: look.gone });
-      b.dataset.id = `season-${option}`;
-      b.setAttribute("aria-pressed", look.now === option);
-      b.addEventListener("click", () => this.choose(option));
-      return b;
-    };
-    const row = el("div", { className: "season" }, el("span", { className: "name", textContent: t.season }), button("cool"), button("heat"));
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-label", t.season);
-    if (look.problem) {
-      row.append(el("span", { textContent: look.problem }));
-      row.lastChild.setAttribute("role", "alert");
-    }
-    return row;
-  }
-
   look(item) {
     const s = this.stateOf(item), busy = this.pending.has(item.id), problem = !busy && !s.gone && this.problems.get(item.id);
     return { id: item.id, kind: item.kind, name: item.name, on: s.on, problem: !!problem, disabled: !!s.gone || !item.entity, busy,
@@ -203,19 +127,20 @@ class DevicesCard extends HomeCard {
     const parts = [{ name: t.all, items: this.home.whole }, ...this.home.rooms.map((r) => ({ name: r.name || t.noRoom, items: r.items }))]
       .filter((p) => p.items.length).map((p) => ({ name: p.name, rows: p.items.map((i) => this.look(i)) }));
     // Home Assistant sends a new state every few seconds: a page that didn't change isn't drawn again, so no tap is lost
-    const id = this.home.season, now = id && this._hass.states[id].state;
-    const season = id && { now, gone: GONE.includes(now), problem: this.problems.get(id) };
+    const season = this.seasonLook();
     const shown = JSON.stringify([parts, season, t.empty]);
     if (shown === this.shown) return;
     this.shown = shown;
     const focused = this.shadowRoot?.activeElement?.dataset.id;
-    this.root.replaceChildren(...(season ? [this.season(season)] : []), ...(parts.length ? parts.map((p) => el("section", {},
+    this.root.replaceChildren(...(season ? [this.seasonRow(season)] : []), ...(parts.length ? parts.map((p) => el("section", {},
       el("h2", { textContent: p.name }), el("div", { className: "list" }, ...p.rows.map((r) => this.row(r))))) : [el("p", { textContent: t.empty })]));
     if (focused) this.root.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
   }
 }
 
 class ScheduleCard extends HomeCard {
+  static style = CARDS_STYLE;
+
   // The form is drawn again only when what it offers changes, so a choice isn't lost while devices switch
   changed() {
     const items = [...this.home.whole.map((i) => [i, null]), ...this.home.rooms.flatMap((r) => r.items.map((i) => [i, r.name]))]

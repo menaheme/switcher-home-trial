@@ -20,6 +20,15 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - **A boiler that turns itself off:** its switch here always sends the Switcher a time to turn off, 150 minutes unless you set less in the
   options. It works even if Home Assistant has stopped. Home Assistant's own switch for the boiler doesn't do that.
 - **A lamp with two wall switches is shown once:** choose the second switch in the options, and it is hidden.
+- **A setup page**, "Home setup" in the sidebar, for administrators. It has five steps, in any order and as often as needed:
+  - what is still missing (version, Switcher, Scheduler, location, backup), and where to fix it;
+  - the devices that were found;
+  - names and rooms: it suggests a room from each device's name. "Which lamp is this?" switches a lamp for 10 seconds and
+    finds its second wall switch;
+  - a check of each AC, with someone standing next to it: on, another temperature, off;
+  - a group for each room's lights, and one for all ACs that work.
+
+  It suggests, and changes only what you confirm. Nothing changes in the Switcher app.
 - **Devices card:** lights, ACs, groups and other Switcher devices, sorted by Home Assistant's areas.
 - **Schedule card:** creates a schedule in the [Scheduler component](https://github.com/nielsfaber/scheduler-component). It is always
   created turned off.
@@ -32,7 +41,7 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - The schedule card can't choose the mode or temperature yet: an AC turns on with its own settings.
 - An AC receives infrared codes and doesn't answer, so Home Assistant shows what was sent, not what the AC did.
 - Turning a boiler on again while it is on starts its time anew. Turned on at the wall or in the app, only the Switcher app's own limit applies.
-- There is no setup page, holiday calendar or holiday guard yet.
+- The setup page doesn't set up schedules yet, and there is no holiday calendar or holiday guard.
 
 ## Try it on a test Home Assistant
 
@@ -43,7 +52,8 @@ You need Home Assistant 2026.12 or newer with the Switcher integration, and the 
 2. Add `https://github.com/menaheme/switcher-home-trial` as a custom repository of type *Integration*, and install it.
 3. Restart Home Assistant.
 4. Settings → Devices & services → Add integration → *Switcher home (trial)*.
-5. Add the cards to a dashboard: `custom:switcher-home-trial-devices` and `custom:switcher-home-trial-schedule`.
+5. Open *Home setup* in the sidebar and go through its steps.
+6. Add the cards to a dashboard: `custom:switcher-home-trial-devices` and `custom:switcher-home-trial-schedule`.
 
 ## Development
 

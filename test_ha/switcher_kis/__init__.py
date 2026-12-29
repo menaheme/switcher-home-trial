@@ -36,6 +36,7 @@ PORTS = (9957, 10000)
 REPORT_EVERY = timedelta(seconds=5)
 FLIP_AFTER_S = 0.4
 LOG = "made_up_switcher.jsonl"
+LINKED = {"fa0001": "fa0002", "fa0002": "fa0001"}   # two wall switches of one lamp, linked in the Switcher app
 # Three toggle remotes with an "off" code (BUSH0001 lacks codes to turn on), two plain ones, two without an "off" code, and one without any code.
 REMOTES = ["ELEC7001", "BUSH0001", "FUJI7001", "DAIK7001", "AUX07001", "KEREN", "FUJITSU_ASU18RLF_FL", "MITS7004"]
 MORE_REMOTES = ["ELEC7019", "ELEC7022"]   # only cools; sends the swing as a code of its own
@@ -243,6 +244,9 @@ class Home:
         kind, index, value = packet[158:162], int(packet[166:168], 16) - 1, packet[168:170]
         if kind == "370a":
             device.light[index] = by_value(DeviceState, value)
+            if other := self.devices.get(LINKED.get(device.device_id)):
+                other.light[0] = device.light[index]
+                self.hass.loop.call_later(FLIP_AFTER_S, self.report, other)
         elif kind == "3701":
             device.position[0] = int(value, 16)
         elif kind == "3707":

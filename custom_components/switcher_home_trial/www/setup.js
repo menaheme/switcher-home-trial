@@ -1,0 +1,687 @@
+// The setup page (switcher-home-trial-setup): five steps that can be done in any order, left and reopened at any time.
+// Everything is a suggestion until someone confirms it. What is done is read from Home Assistant each time; only what can't
+// be read there is remembered, by setup_page.py. Adding a room or a device later is done on the same page.
+
+import { PRODUCT, SWITCHER, areaOf, nameOf } from "./discover.js";
+import { GONE, HomeCard, STYLE, el, pick } from "./page.js";
+import { sameName, suggestRoom } from "./rooms.js";
+import { createAcGroup, createLightGroup, hide, ownerOf, roomNamed, update } from "./setup-actions.js";
+
+const STEPS = ["check", "devices", "names", "acs", "groups"];
+const KINDS = ["light", "ac", "boiler", "plug", "cover"];
+const NEEDS = [2026, 12];          // Home Assistant's version
+const AC_REST_MS = 60000;          // from off to on again
+const SEEN = `${PRODUCT}-setup-step`;
+const PRODUCT_LINK = `/config/integrations/integration/${PRODUCT}`;
+
+const TEXT = {
+  he: {
+    title: "הגדרת הבית", menu: "תפריט", steps: "שלבים", next: "הבא", back: "הקודם", loading: "טוען…", retry: "ניסיון נוסף", done: "בוצע",
+    short: { check: "בדיקה", devices: "מכשירים", names: "חדרים", acs: "מזגנים", groups: "קבוצות" },
+    long: { check: "בדיקה לפני שמתחילים", devices: "המכשירים שנמצאו", names: "שמות וחדרים", acs: "בדיקת המזגנים", groups: "קבוצות" },
+    lost: "אין חיבור ל-Home Assistant", failed: (why) => `לא הצליח: ${why}`, gone: "לא מחובר", noRoom: "ללא חדר",
+    ok: "תקין", bad: "צריך טיפול", unknown: "לא ניתן לבדוק", wait: "בודק…",
+    checks: {
+      version: ["Home Assistant מעודכן", "צריך גרסה 2026.12 או חדשה יותר.", "לעדכונים"],
+      devices: ["נמצאו מכשירי Switcher", "הוסיפו את Switcher במסך השילובים. המחשב של Home Assistant צריך להיות באותה רשת כמו המכשירים.", "לשילובים"],
+      loaded: ["התוסף פועל", "התוסף לא נטען. פתחו אותו כדי לראות למה.", "לתוסף"],
+      scheduler: ["רכיב התזמונים מותקן", "התקינו את Scheduler מהחנות (HACS) והוסיפו אותו במסך השילובים.", "לחנות"],
+      place: ["המיקום ואזור הזמן מוגדרים", "לפיהם נקבעים השעון וזמני השבת.", "להגדרות"],
+      backup: ["יש גיבוי אוטומטי", "הפעילו גיבוי יומי, ושמרו את מפתח הגיבוי מחוץ למחשב הזה.", "לגיבויים"],
+    },
+    needDevices: "אפשר להמשיך אחרי שיימצאו מכשירים.",
+    kinds: { light: "מנורות", ac: "מזגנים", boiler: "דוד", plug: "שקעים", cover: "תריסים" },
+    kind: { light: "מנורה", ac: "מזגן", boiler: "דוד", plug: "שקע", cover: "תריס" },
+    lights: (n) => `${n} מנורות`, isNew: "חדש",
+    missing: "חסר מכשיר? בדקו שהוא מופיע באפליקציה של Switcher, ושהוא באותה רשת כמו Home Assistant ולא ברשת אורחים. מכשיר שנמצא מופיע כאן מעצמו.",
+    confirm: (n) => (n === 1 ? "זה המכשיר היחיד, לא חסר כלום" : `כל ${n} המכשירים כאן, לא חסר כלום`), confirmed: "אישרתם שכל המכשירים כאן.",
+    namesHelp: "השינויים הם רק ב-Home Assistant. באפליקציה של Switcher שום דבר לא משתנה.",
+    name: "שם", room: "חדר", none: "ללא חדר", other: "חדר אחר…", newRoom: "שם החדר החדש", isNewRoom: (n) => `${n} (חדש)`, suggested: "הצעה",
+    save: (n) => (n === 1 ? "שמירת שינוי אחד" : `שמירת ${n} שינויים`), noChanges: "אין שינויים לשמירה", saving: "שומר…", saved: "נשמר",
+    find: "איזו מנורה זו?", finding: "המנורה תשנה מצב ל-10 שניות ותחזור. זה יכול לקחת חצי דקה.", found: "המנורה שינתה מצב וחזרה.",
+    linked: (n) => `גם ${n} שינתה מצב. האם זה מתג נוסף של אותה מנורה?`, linkedYes: "כן, להציג פעם אחת", no: "לא", yes: "כן",
+    hidden: "מתגים נוספים, לא מוצגים", show: "להציג שוב",
+    acHelp: "עמדו ליד המזגן. כל לחיצה שולחת לו פקודה, ואתם אומרים מה הוא עשה.", noAcs: "לא נמצאו מזגנים. אפשר להמשיך.",
+    acOther: "טמפרטורות, מאוורר ומצב לכל מזגן: בהגדרות התוסף",
+    unusable: { no_codes: "אין קודים לשלט של המזגן הזה, ולכן אי אפשר לשלוט בו.", no_off: "בקודים של השלט אין כיבוי, ולכן אי אפשר לשלוט במזגן הזה.",
+      no_on: "בקודים של השלט אין הדלקה, ולכן אי אפשר לשלוט במזגן הזה." },
+    notReady: "עוד לא מוכן. אם זה נשאר כך, בדקו שהמזגן מחובר.",
+    wrongSeason: "המזגן לא יכול לפעול במצב הזה. החליפו למעלה בין קירור לחימום לזמן הבדיקה.",
+    send: { on: (d) => `הדלקה${d}`, temperature: (d) => `שינוי ל-${d}°`, off: () => "כיבוי" }, again: "שליחה חוזרת", sending: "שולח…",
+    ask: { on: "המזגן נדלק?", temperature: "הטמפרטורה השתנתה?", off: "המזגן כבה?" },
+    result: { on: ["נדלק", "לא נדלק"], temperature: ["שינה טמפרטורה", "לא שינה טמפרטורה"], off: ["כבה", "לא כבה"] },
+    rest: "מנוחה של דקה לפני הדלקה חוזרת…", acOk: "המזגן עובד", acBad: "המזגן לא עשה את מה שנשלח אליו. בדקו שיש קו ראייה בין ה-Switcher למזגן, ושהשלט שנבחר באפליקציה מתאים.",
+    recheck: "בדיקה מחדש", modes: { cool: "קירור", heat: "חימום", dry: "ייבוש", fan: "מאוורר", auto: "אוטומטי" },
+    groupHelp: "קבוצה מדליקה ומכבה כמה מכשירים יחד.", roomLights: (r) => `אורות ${r}`, allAcs: "כל המזגנים", create: "יצירה", creating: "יוצר…", skip: "לא צריך",
+    skipped: "הצעות שדחיתם", suggestAgain: "להציע שוב", existing: "הקבוצות בבית", noGroups: "אין הצעות.", unplaced: "הקבוצה נוצרה, אבל לא שויכה לחדר.",
+    outside: (names) => `לא בקבוצה: ${names}`, helpers: "לעריכת קבוצות", finished: "ההגדרה הושלמה. חזרו לכאן כדי להוסיף מכשיר או חדר.",
+  },
+  en: {
+    title: "Home setup", menu: "Menu", steps: "Steps", next: "Next", back: "Back", loading: "Loading…", retry: "Try again", done: "done",
+    short: { check: "Check", devices: "Devices", names: "Rooms", acs: "ACs", groups: "Groups" },
+    long: { check: "Before you start", devices: "Devices found", names: "Names and rooms", acs: "Check the ACs", groups: "Groups" },
+    lost: "No connection to Home Assistant", failed: (why) => `That didn't work: ${why}`, gone: "Not connected", noRoom: "No room",
+    ok: "OK", bad: "Needs attention", unknown: "Couldn't be checked", wait: "Checking…",
+    checks: {
+      version: ["Home Assistant is up to date", "Version 2026.12 or newer is needed.", "Updates"],
+      devices: ["Switcher devices were found", "Add Switcher under Integrations. The computer that runs Home Assistant must be on the same network as the devices.", "Integrations"],
+      loaded: ["The integration is running", "It didn't load. Open it to see why.", "Open it"],
+      scheduler: ["The Scheduler is installed", "Install Scheduler from the store (HACS), and add it under Integrations.", "Store"],
+      place: ["Location and time zone are set", "The clock and the times of Shabbat depend on them.", "Settings"],
+      backup: ["Backups are automatic", "Turn on a daily backup, and keep its key somewhere else than on this computer.", "Backups"],
+    },
+    needDevices: "You can go on once devices are found.",
+    kinds: { light: "Lights", ac: "ACs", boiler: "Boiler", plug: "Plugs", cover: "Shutters" },
+    kind: { light: "Light", ac: "AC", boiler: "Boiler", plug: "Plug", cover: "Shutter" },
+    lights: (n) => `${n} lights`, isNew: "New",
+    missing: "Is a device missing? Check that the Switcher app shows it, and that it is on the same network as Home Assistant, not a guest network. A device that is found appears here by itself.",
+    confirm: (n) => (n === 1 ? "This is the only device, nothing is missing" : `All ${n} devices are here, nothing is missing`), confirmed: "You confirmed that all devices are here.",
+    namesHelp: "This changes names only in Home Assistant. Nothing changes in the Switcher app.",
+    name: "Name", room: "Room", none: "No room", other: "Another room…", newRoom: "Name of the new room", isNewRoom: (n) => `${n} (new)`, suggested: "suggested",
+    save: (n) => (n === 1 ? "Save 1 change" : `Save ${n} changes`), noChanges: "Nothing to save", saving: "Saving…", saved: "Saved",
+    find: "Which lamp is this?", finding: "The lamp switches for 10 seconds, and then back. This can take half a minute.", found: "The lamp switched, and switched back.",
+    linked: (n) => `${n} switched too. Is it another wall switch of the same lamp?`, linkedYes: "Yes, show the lamp once", no: "No", yes: "Yes",
+    hidden: "Extra wall switches, not shown", show: "Show again",
+    acHelp: "Stand near the AC. Each tap sends it a command, and you say what it did.", noAcs: "No ACs were found. You can go on.",
+    acOther: "Temperatures, fan and mode of each AC: in the integration's options",
+    unusable: { no_codes: "There are no codes for this AC's remote, so it can't be controlled.", no_off: "The remote's codes have no off, so this AC can't be controlled.",
+      no_on: "The remote's codes have no on, so this AC can't be controlled." },
+    notReady: "Not ready yet. If it stays like this, check that the AC's Switcher is connected.",
+    wrongSeason: "This AC can't do that. Change between cooling and heating above for the check.",
+    send: { on: (d) => `Turn on${d}`, temperature: (d) => `Change to ${d}°`, off: () => "Turn off" }, again: "Send again", sending: "Sending…",
+    ask: { on: "Did the AC turn on?", temperature: "Did the temperature change?", off: "Did the AC turn off?" },
+    result: { on: ["Turned on", "Didn't turn on"], temperature: ["Changed temperature", "Didn't change temperature"], off: ["Turned off", "Didn't turn off"] },
+    rest: "One minute of rest before it goes on again…", acOk: "This AC works", acBad: "The AC didn't do what was sent. Check that its Switcher can see it, and that the right remote is chosen in the Switcher app.",
+    recheck: "Check again", modes: { cool: "cooling", heat: "heating", dry: "drying", fan: "fan", auto: "automatic" },
+    groupHelp: "A group turns several devices on and off together.", roomLights: (r) => `${r} lights`, allAcs: "All ACs", create: "Create", creating: "Creating…", skip: "Not needed",
+    skipped: "Suggestions you declined", suggestAgain: "Suggest again", existing: "This home's groups", noGroups: "No suggestions.", unplaced: "The group was created, but not put in the room.",
+    outside: (names) => `Not in the group: ${names}`, helpers: "Edit groups", finished: "Setup is finished. Come back here to add a device or a room.",
+  },
+};
+
+const LOOK = `${STYLE}
+  :host { min-height: 100%; padding: 0 12px calc(24px + env(safe-area-inset-bottom)); background: var(--primary-background-color); }
+  .page { display: grid; gap: 16px; }
+  header { display: flex; align-items: center; gap: 8px; min-height: 56px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 500; }
+  h2.step { margin: 0; font-size: 18px; color: inherit; outline: none; }
+  h3 { margin: 4px 4px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
+  p { margin: 0; font-size: 14px; line-height: 1.5; }
+  .soft { color: var(--secondary-text-color); font-size: 13px; }
+  nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  button, input, select, a.link { font: inherit; font-size: 15px; min-height: 44px; border-radius: 10px; border: 1px solid var(--divider-color);
+    color: var(--primary-text-color); background: var(--card-background-color); }
+  button { padding: 0 14px; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  button.main { color: var(--text-primary-color, #fff); background: var(--primary-color); border-color: var(--primary-color); }
+  button.menu { min-width: 44px; padding: 0; border: 0; background: none; font-size: 20px; }
+  a.link { display: inline-flex; align-items: center; padding: 0 14px; text-decoration: none; color: var(--primary-color); }
+  input, select { width: 100%; min-width: 0; padding: 0 10px; background: var(--primary-background-color); font-size: 16px; }
+  :focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  nav button { display: grid; gap: 1px; place-content: center; justify-items: center; min-height: 52px; padding: 2px; font-size: 13px; }
+  nav button[aria-current] { border-color: var(--primary-color); color: var(--primary-color); font-weight: 600; }
+  nav .mark { height: 14px; font-size: 12px; line-height: 14px; }
+  .row { display: grid; gap: 8px; padding: 12px 14px; }
+  .row + .row { border-top: 1px solid var(--divider-color); }
+  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .line .state { margin-inline-start: auto; }
+  .badge { padding: 1px 8px; border-radius: 10px; font-size: 12px; color: var(--primary-color); border: 1px solid currentColor; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+  label { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--secondary-text-color); }
+  label + label { margin-top: 8px; }
+  .bad { color: var(--error-color, #b42318); }
+  .good { color: var(--success-color, #1b7a3d); }
+  .save { position: sticky; bottom: 0; padding: 8px 0; background: var(--primary-background-color); }
+  .save button, .wide { width: 100%; }
+  .ends { display: flex; justify-content: space-between; gap: 8px; }
+  .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }`;
+
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const NEW = "new:", OTHER = "other";
+
+class SetupPage extends HomeCard {
+  static style = LOOK;
+  drafts = new Map();     // device or suggestion -> { name?, room?, other? }: typed or chosen, not saved yet
+  working = new Set();    // what waits for an answer from Home Assistant
+  sent = new Map();       // AC -> the step that was sent, until someone says what it did
+  offAt = new Map();      // AC -> when it was turned off here
+
+  set narrow(narrow) { this._narrow = narrow; if (this._hass) this.draw(); }
+
+  connectedCallback() { if (this._hass) this.askAll(); }   // it may have been left for Home Assistant's settings
+
+  disconnectedCallback() { clearTimeout(this.timer); }
+
+  get t() { return pick(TEXT, this._hass); }
+
+  // --- what is known ---
+
+  changed() {
+    const { states } = this._hass;
+    this.items = [...this.home.whole, ...this.home.rooms.flatMap((r) => r.items)];
+    this.acs = this.items.filter((i) => i.kind === "ac");
+    const depends = JSON.stringify([this.home.season && states[this.home.season].state, this.acs.map((ac) => {
+      const s = states[ac.entity];
+      return [ac.id, ac.entity, s && GONE.includes(s.state), s?.attributes?.on_mode, s?.attributes?.on_temperature, s?.attributes?.on_fan];
+    })]);
+    if (depends !== this.depends) {
+      const first = this.depends === undefined;
+      this.depends = depends;
+      first ? this.askAll() : this.ask();
+    }
+    this.draw();
+  }
+
+  askAll() {
+    this.ask();
+    this._hass.callWS({ type: "backup/config/info" }).then((r) => r.config.schedule.recurrence !== "never" || "bad", () => "unknown")
+      .then((backup) => { this.backup = backup; this.draw(); });
+  }
+
+  // Asks setup_page.py, or tells it something: both answer with all it knows. An answer to an older question is dropped.
+  async ask(message = { type: `${PRODUCT}/setup/get` }) {
+    const question = this.question = (this.question || 0) + 1;
+    try {
+      const known = await this._hass.callWS(message);
+      if (question === this.question) this.known = known;
+      this.problems.delete("known");
+    } catch (e) {
+      if (message.type.endsWith("/save")) throw e;
+      if (question === this.question) this.problems.set("known", this.why(e));
+    }
+    this.draw();
+  }
+
+  save(what) { return this.ask({ type: `${PRODUCT}/setup/save`, ...what }); }
+
+  why(e) { return this.t.failed(e?.message || e?.body?.message || e?.error || this.t.lost); }
+
+  // Runs one thing at a time per key; what goes wrong is shown where the key is
+  async run(key, work) {
+    if (this.working.has(key)) return;
+    this.working.add(key);
+    this.problems.delete(key);
+    this.draw();
+    try {
+      await work();
+    } catch (e) {
+      this.problems.set(key, this.why(e));
+    }
+    this.working.delete(key);
+    this.draw();
+  }
+
+  // Home Assistant tells the page about a change a moment after it was made
+  async until(seen) { for (let i = 0; i < 30 && !seen(); i++) await wait(100); }
+
+  devices() {
+    const found = new Map();
+    for (const e of Object.values(this._hass.entities)) {
+      const state = this._hass.states[e.entity_id];
+      if (e.platform !== SWITCHER || !e.device_id || e.entity_category || !state) continue;
+      const d = this._hass.devices[e.device_id];
+      const device = found.get(e.device_id) || { id: e.device_id, name: d?.name_by_user || d?.name || e.entity_id, kinds: [], rooms: new Set(), gone: true };
+      const domain = e.entity_id.split(".")[0];
+      device.kinds.push({ climate: "ac", cover: "cover", light: "light", switch: /plug/i.test(d?.model || "") ? "plug" : "boiler" }[domain]);
+      if (!e.hidden) device.rooms.add(this._hass.areas[areaOf(this._hass, e.entity_id)]?.name);
+      device.gone &&= GONE.includes(state.state);
+      found.set(e.device_id, device);
+    }
+    return [...found.values()].filter((d) => d.kinds.some(Boolean))
+      .map((d) => ({ ...d, kind: ["ac", "boiler", "plug", "cover", "light"].find((k) => d.kinds.includes(k)), lights: d.kinds.filter((k) => k === "light").length }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+
+  checks() {
+    const { config = {} } = this._hass, components = config.components || [];
+    const [year, month] = (config.version || "").split(".").map(Number);
+    const placed = config.time_zone && config.time_zone !== "UTC" && config.country && (config.latitude || config.longitude);
+    return [
+      ["version", year > NEEDS[0] || (year === NEEDS[0] && month >= NEEDS[1]), "/config/updates"],
+      ["devices", this.devices().length > 0, "/config/integrations/dashboard"],
+      ["loaded", this.known.loaded, PRODUCT_LINK],
+      ["scheduler", components.includes("scheduler"), components.includes("hacs") && "/hacs"],
+      ["place", !!placed, "/config/general"],
+      ["backup", this.backup ?? "wait", "/config/backup"],
+    ].map(([id, ok, link]) => ({ id, link, state: ok === true ? "ok" : ok || "bad" }));
+  }
+
+  // --- what is done ---
+
+  isDone(step) {
+    if (step === "check") return this.checks().every((c) => c.state === "ok");
+    if (step === "devices") {
+      const all = this.devices();
+      return all.length > 0 && all.every((d) => this.known.devices.includes(d.id));
+    }
+    if (!this.items.length) return false;
+    if (step === "names") return this.named().every((i) => ownerOf(this._hass, i.id).area) && !this.changes().length;
+    if (step === "acs") return this.acs.every((ac) => this.acLook(ac).done);
+    return !this.suggestions().some((s) => !s.skipped);
+  }
+
+  go(step) {
+    this.step = step;
+    try { localStorage.setItem(SEEN, step); } catch { /* it opens at the first step that isn't done */ }
+    this.draw();
+    this.shadowRoot.querySelector("h2.step").focus({ preventScroll: true });
+    this.scrollIntoView({ block: "start" });
+  }
+
+  firstStep() {
+    let seen = null;
+    try { seen = localStorage.getItem(SEEN); } catch { /* not allowed here */ }
+    return STEPS.includes(seen) ? seen : STEPS.find((s) => !this.isDone(s)) || STEPS.at(-1);
+  }
+
+  // --- names and rooms ---
+
+  named() { return this.items.filter((i) => KINDS.includes(i.kind)); }
+
+  draft(id, change) { this.drafts.set(id, { ...this.drafts.get(id), ...change }); }
+
+  // The room as the page shows it: "" (none), a room's ID, "new:<name>", or "other" while its name is still empty
+  roomOf(id, owner = ownerOf(this._hass, id)) {
+    const draft = this.drafts.get(id) || {}, areas = Object.values(this._hass.areas);
+    if (draft.room === OTHER) {
+      const typed = draft.other?.trim();
+      return { value: typed ? areas.find((a) => sameName(a.name, typed))?.area_id || NEW + typed : OTHER };
+    }
+    if (draft.room !== undefined) return { value: draft.room };
+    if (owner.area && this._hass.areas[owner.area]) return { value: owner.area };
+    const suggested = suggestRoom([owner.prefix, draft.name ?? owner.name].join(" "), areas);
+    return suggested ? { value: suggested.id || NEW + suggested.new, suggested: true } : { value: "" };
+  }
+
+  changes() {
+    return this.named().flatMap(({ id }) => {
+      const owner = ownerOf(this._hass, id), typed = this.drafts.get(id)?.name?.trim(), room = this.roomOf(id, owner).value;
+      const change = {};
+      if (typed !== undefined && typed !== owner.name && (typed || owner.name !== owner.original)) change.name = typed || null;
+      if (room !== OTHER && room !== (this._hass.areas[owner.area] ? owner.area : "")) change.room = room;
+      return Object.keys(change).length ? [{ id, ...change }] : [];
+    });
+  }
+
+  saveNames() {
+    return this.run("names", async () => {
+      const rooms = new Map(), saved = new Set();
+      for (const { id, name, room } of this.changes()) {
+        this.problems.delete(id);
+        try {
+          const change = name === undefined ? {} : { name };
+          if (room !== undefined) {
+            if (room.startsWith(NEW) && !rooms.has(room)) rooms.set(room, await roomNamed(this._hass, room.slice(NEW.length)));
+            change.area = rooms.get(room) || room || null;
+          }
+          await update(this._hass, id, change);
+          if (change.area) this.draft(id, { room: change.area });   // the same, now that it has an ID
+          if (name === null) this.draft(id, { name: undefined });
+          saved.add(id);
+        } catch (e) {   // the others go on
+          this.problems.set(id, this.why(e));
+        }
+      }
+      await this.until(() => !this.changes().some((c) => saved.has(c.id)));
+      saved.forEach((id) => this.drafts.delete(id));
+      if (saved.size) this.say(this.t.saved);
+    });
+  }
+
+  find(id) {
+    this.flashed = null;
+    return this.run("flash", async () => {
+      this.flashing = id;
+      this.draw();
+      try {
+        const { also } = await this._hass.callWS({ type: `${PRODUCT}/setup/flash`, entity_id: id });
+        this.flashed = { id, also: also.filter((i) => this.items.some((x) => x.id === i)) };
+        this.say(this.t.found);
+      } catch (e) {
+        this.problems.set(id, this.why(e));
+      } finally {
+        this.flashing = null;
+      }
+    });
+  }
+
+  // `other` is a second wall switch of the lamp that was just found, or isn't
+  linked(other, yes) {
+    const answered = () => { if (this.flashed) this.flashed = { ...this.flashed, also: this.flashed.also.filter((i) => i !== other) }; };
+    if (!yes) { answered(); return this.draw(); }
+    return this.run(`hide-${other}`, async () => { await hide(this._hass, other, true); answered(); });
+  }
+
+  // --- ACs ---
+
+  acLook(ac) {
+    const info = this.known.acs[ac.id] || {}, state = this._hass.states[ac.entity], checked = info.checked || {};
+    if (info.unusable) return { problem: this.t.unusable[info.unusable] || info.unusable, done: true, usable: false };
+    const steps = ["on", ...(info.other_temperature && checked.on ? ["temperature"] : []), "off"];
+    const next = steps.find((s) => checked[s] === undefined), failed = Object.values(checked).includes(false);
+    const look = { checked, steps, next, failed, done: !next, usable: !!ac.entity && !failed, other: info.other_temperature };
+    if (!state || GONE.includes(state.state)) return { ...look, waiting: this.t.notReady };
+    const { on_mode: mode, on_temperature: degrees } = state.attributes || {};
+    if (mode === null && next === "on") return { ...look, waiting: this.t.wrongSeason };
+    look.what = mode ? ` (${this.t.modes[mode] || mode}${degrees ? ` ${degrees}°` : ""})` : "";
+    const off = Math.max(this.offAt.get(ac.id) || 0, state.state === "off" ? Date.parse(state.last_changed) || 0 : 0);
+    look.rest = next === "on" && !this.sent.has(ac.id) ? Math.max(0, off + AC_REST_MS - Date.now()) : 0;
+    return look;
+  }
+
+  sendTo(id, step) {
+    const ac = this.acs.find((x) => x.id === id), { other } = this.acLook(ac);
+    const [domain, action, more] = { on: ["switch", "turn_on"], temperature: [PRODUCT, "turn_on_with", { temperature: other }], off: ["switch", "turn_off"] }[step];
+    return this.run(id, async () => {
+      if (step === "off") this.offAt.set(id, Date.now());
+      await this._hass.callService(domain, action, { entity_id: ac.entity, ...more });
+      if (step === "off") this.offAt.set(id, Date.now());
+      this.sent.set(id, step);
+    });
+  }
+
+  answer(id, step, did) {
+    return this.run(id, async () => {
+      await this.save({ ac: { entity_id: id, checked: { ...this.known.acs[id]?.checked, [step]: did } } });
+      this.sent.delete(id);
+    });
+  }
+
+  recheck(id) {
+    this.sent.delete(id);
+    return this.run(id, () => this.save({ ac: { entity_id: id, checked: {} } }));
+  }
+
+  // --- groups ---
+
+  suggestions() {
+    const found = this.home.rooms.filter((r) => r.id && !r.items.some((i) => i.kind === "light_group")).map((r) => (
+      { key: `lights:${r.id}`, area: r.id, name: this.t.roomLights(r.name), members: r.items.filter((i) => i.kind === "light") }));
+    if (!this.items.some((i) => i.kind === "ac_group")) {
+      found.push({ key: "acs", name: this.t.allAcs, members: this.acs.filter((ac) => this.acLook(ac).usable) });
+    }
+    return found.filter((s) => s.members.length > 1).map((s) => ({ ...s, skipped: this.known.skipped.includes(s.key) }));
+  }
+
+  create(key) {
+    const s = this.suggestions().find((x) => x.key === key);
+    const name = this.drafts.get(key)?.name?.trim() || s.name, members = s.members.map((m) => m.id);
+    return this.run(key, async () => {
+      const placed = s.area ? await createLightGroup(this._hass, name, members, s.area) : await createAcGroup(this._hass, name, members);
+      this.drafts.delete(key);
+      if (placed === false) this.problems.set("groups", this.t.unplaced);
+      else await this.until(() => !this.suggestions().some((x) => x.key === key));
+    });
+  }
+
+  skip(key, yes) {
+    const others = this.known.skipped.filter((k) => k !== key);
+    return this.run(key, () => this.save({ skipped: yes ? [...others, key] : others }));
+  }
+
+  // --- drawing ---
+
+  say(text) { this.shadowRoot.querySelector(".said").textContent = text; }
+
+  // Built whole each time, and put on the page only when it differs: Home Assistant sends a new state every few seconds,
+  // and a page that didn't change keeps its taps and its keyboard
+  draw() {
+    const page = this.build(), html = page.outerHTML;
+    if (html === this.shown) return;
+    this.shown = html;
+    const root = this.root;
+    if (!this.shadowRoot.querySelector(".said")) {
+      const said = el("div", { className: "said" });
+      said.setAttribute("role", "status");
+      root.after(said);
+    }
+    const old = this.shadowRoot.activeElement, row = old?.closest("[data-row]")?.dataset.row, caret = old?.selectionStart;
+    root.replaceChildren(page);
+    if (!old) return;
+    const by = (name, value) => value && page.querySelector(`[data-${name}="${CSS.escape(value)}"]`);
+    const same = by("id", old.dataset.id);
+    const next = same && !same.disabled ? same : by("row", row)?.querySelector("button:enabled") || page.querySelector("h2.step");
+    next?.focus({ preventScroll: true });
+    if (next === same && typeof caret === "number") same.setSelectionRange(old.selectionStart, old.selectionEnd);
+  }
+
+  // While someone types: everything that follows from it, but not the field itself
+  typed() {
+    const page = this.build(), active = this.shadowRoot.activeElement;
+    this.shown = page.outerHTML;
+    for (const part of page.querySelectorAll("[data-part]")) {
+      const old = this.root.querySelector(`[data-part="${CSS.escape(part.dataset.part)}"]`);
+      if (old && !old.contains(active) && old.outerHTML !== part.outerHTML) old.replaceWith(part);
+    }
+  }
+
+  button(id, text, onClick, { main, disabled = false, busy } = {}) {
+    const b = el("button", { type: "button", textContent: text, disabled, className: main ? "main" : "" });
+    b.dataset.id = id;
+    if (busy) b.setAttribute("aria-busy", "true");   // not disabled: that would lose the keyboard focus
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  // `value` is what is saved and `draft` what was typed: only the first is in the HTML, so typing doesn't redraw the page
+  input(id, value, draft, onInput, more = {}) {
+    const i = el("input", { type: "text", defaultValue: value, value: draft ?? value, autocomplete: "off", maxLength: 60, ...more });
+    i.dataset.id = id;
+    i.addEventListener("input", () => { onInput(i.value); this.typed(); });
+    return i;
+  }
+
+  problem(key) {
+    const text = this.problems.get(key);
+    if (!text) return [];
+    const p = el("p", { textContent: text });
+    p.setAttribute("role", "alert");
+    return [p];
+  }
+
+  link(href, text) { return el("a", { className: "link", href, textContent: text }); }
+
+  row(id, ...children) {
+    const row = el("div", { className: "row" }, ...children);
+    row.dataset.row = id;
+    return row;
+  }
+
+  section(title, rows) { return el("section", {}, ...(title ? [el("h3", { textContent: title })] : []), el("div", { className: "list" }, ...rows)); }
+
+  build() {
+    const t = this.t, page = el("div", { className: "page" }), header = el("header", {});
+    if (this._narrow) {
+      const menu = this.button("menu", "☰", () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
+      menu.className = "menu";
+      menu.setAttribute("aria-label", t.menu);
+      header.append(menu);
+    }
+    header.append(el("h1", { textContent: t.title }));
+    page.append(header);
+    if (!this.known || (!this.step && this.backup === undefined)) {
+      const problem = this.problem("known");
+      page.append(...(problem.length ? [...problem, this.button("retry", t.retry, () => this.askAll())] : [el("p", { textContent: t.loading })]));
+      return page;
+    }
+    this.step ||= this.firstStep();
+    const at = STEPS.indexOf(this.step), blocked = this.step === "check" && !this.devices().length;
+    const nav = el("nav", {}, ...STEPS.map((step) => {
+      const done = this.isDone(step), b = this.button(`step-${step}`, "", () => this.go(step));
+      b.append(el("span", { className: "mark", textContent: done ? "✓" : "" }), el("span", { textContent: t.short[step] }));
+      b.setAttribute("aria-label", done ? `${t.long[step]}, ${t.done}` : t.long[step]);
+      if (step === this.step) b.setAttribute("aria-current", "step");
+      b.dataset.part = `step-${step}`;
+      return b;
+    }));
+    nav.setAttribute("aria-label", t.steps);
+    page.append(nav, el("h2", { className: "step", tabIndex: -1, textContent: t.long[this.step] }), ...this.problem("known"), ...this[`${this.step}Step`]());
+    if (blocked) page.append(el("p", { className: "soft", textContent: t.needDevices }));
+    page.append(el("div", { className: "ends" },
+      at ? this.button("back", t.back, () => this.go(STEPS[at - 1])) : el("span"),
+      ...(at < STEPS.length - 1 ? [this.button("next", t.next, () => this.go(STEPS[at + 1]), { disabled: blocked, main: this.isDone(this.step) })] : [])));
+    return page;
+  }
+
+  checkStep() {
+    const t = this.t;
+    return [this.section(null, this.checks().map(({ id, state, link }) => {
+      const [title, help, to] = t.checks[id];
+      const mark = el("span", { className: `state ${{ ok: "good", bad: "bad" }[state] || ""}`, textContent: `${{ ok: "✓ ", bad: "✗ " }[state] || ""}${t[state]}` });
+      const row = this.row(id, el("div", { className: "line" }, el("span", { className: "name", textContent: title }), mark));
+      row.dataset.state = state;
+      if (state === "bad" || state === "unknown") {
+        row.append(el("p", { className: "soft", textContent: help }));
+        if (link) row.append(el("div", {}, this.link(link, to)));
+      }
+      return row;
+    }))];
+  }
+
+  devicesStep() {
+    const t = this.t, all = this.devices(), known = this.known.devices;
+    const row = (d) => {
+      const rooms = [...d.rooms].filter(Boolean);
+      const line = el("div", { className: "line" }, el("span", { className: "name", textContent: d.name }));
+      if (known.length && !known.includes(d.id)) line.append(el("span", { className: "badge", textContent: t.isNew }));
+      line.append(el("span", { className: "state", textContent: [d.lights > 1 && t.lights(d.lights), d.gone ? t.gone : rooms.join(", ") || t.noRoom].filter(Boolean).join(" · ") }));
+      return this.row(d.id, line);
+    };
+    const parts = KINDS.map((kind) => [kind, all.filter((d) => d.kind === kind)]).filter(([, list]) => list.length)
+      .map(([kind, list]) => this.section(`${t.kinds[kind]} (${list.length})`, list.map(row)));
+    const missing = el("p", { className: "soft", textContent: t.missing });
+    if (!all.length) return [missing];
+    const confirm = this.button("confirm", t.confirm(all.length), () => this.run("devices", () => this.save({ devices: this.devices().map((d) => d.id) })),
+      { main: true, busy: this.working.has("devices") });
+    confirm.classList.add("wide");
+    return [...parts, missing, ...this.problem("devices"), this.isDone("devices") ? el("p", { className: "good", textContent: `✓ ${t.confirmed}` }) : confirm];
+  }
+
+  namesStep() {
+    const t = this.t, rooms = [...this.home.rooms].sort((a, b) => !!a.id - !!b.id);   // those without a room first
+    const parts = rooms.map((r) => [r.name || t.noRoom, r.items.filter((i) => KINDS.includes(i.kind))]).filter(([, items]) => items.length)
+      .map(([name, items]) => this.section(name, items.map((i) => this.nameRow(i))));
+    const hidden = Object.values(this._hass.entities).filter((e) => e.hidden && e.platform === SWITCHER && e.entity_id.startsWith("light.") && this._hass.states[e.entity_id]);
+    if (hidden.length) {
+      parts.push(this.section(t.hidden, hidden.map(({ entity_id: id }) => this.row(id,
+        el("div", { className: "line" }, el("span", { className: "name", textContent: nameOf(this._hass, id) }),
+          this.button(`show-${id}`, t.show, () => this.run(`hide-${id}`, () => hide(this._hass, id, false)), { busy: this.working.has(`hide-${id}`) })),
+        ...this.problem(`hide-${id}`)))));
+    }
+    const n = this.changes().length, saving = this.working.has("names");
+    const save = el("div", { className: "save" }, this.button("save", saving ? t.saving : n ? t.save(n) : t.noChanges, () => this.saveNames(), { main: true, disabled: !n && !saving, busy: saving }));
+    save.dataset.part = "save";
+    return [el("p", { className: "soft", textContent: t.namesHelp }), ...parts, ...this.problem("names"), save];
+  }
+
+  nameRow({ id, kind, name }) {
+    const t = this.t, owner = ownerOf(this._hass, id), draft = this.drafts.get(id) || {}, gone = GONE.includes(this._hass.states[id].state);
+    const label = el("label", {}, owner.prefix ? `${t.name}: ${owner.prefix} …` : t.name,
+      this.input(`name-${id}`, owner.name, draft.name, (value) => this.draft(id, { name: value }), { placeholder: owner.original }));
+    const row = this.row(id,
+      el("div", { className: "line" }, el("span", { className: "name", textContent: name }), el("span", { className: "state", textContent: gone ? `${t.kind[kind]} · ${t.gone}` : t.kind[kind] })),
+      el("div", { className: "fields" }, label, this.roomField(id, owner, draft)), ...this.problem(id));
+    if (kind !== "light") return row;
+    const running = this.flashing === id;
+    row.append(el("div", {}, this.button(`find-${id}`, t.find, () => this.find(id), { disabled: gone || (!!this.flashing && !running), busy: running })));
+    if (running) row.append(el("p", { className: "soft", textContent: t.finding }));
+    if (this.flashed?.id === id) {
+      row.append(el("p", { className: "good", textContent: `✓ ${t.found}` }));
+      for (const other of this.flashed.also) {
+        row.append(el("p", { textContent: t.linked(nameOf(this._hass, other)) }), ...this.problem(`hide-${other}`), el("div", { className: "line" },
+          this.button(`linked-${other}`, t.linkedYes, () => this.linked(other, true), { main: true, busy: this.working.has(`hide-${other}`) }),
+          this.button(`apart-${other}`, t.no, () => this.linked(other, false))));
+      }
+    }
+    return row;
+  }
+
+  roomField(id, owner, draft) {
+    const t = this.t, { value, suggested } = this.roomOf(id, owner), typing = draft.room === OTHER;
+    const chosen = typing ? OTHER : value;
+    // New rooms of other rows are offered here too, so a room for several devices is typed once
+    const fresh = new Set(this.named().map((i) => this.roomOf(i.id).value).filter((v) => v.startsWith(NEW)));
+    if (chosen.startsWith(NEW)) fresh.add(chosen);
+    const options = [["", t.none], ...Object.values(this._hass.areas).map((a) => [a.area_id, a.name]),
+      ...[...fresh].sort().map((v) => [v, t.isNewRoom(v.slice(NEW.length))]), [OTHER, t.other]];
+    const select = el("select", {}, ...options.map(([v, text]) => el("option", { value: v, textContent: text, defaultSelected: v === chosen })));
+    select.dataset.id = `room-${id}`;
+    select.addEventListener("change", () => {
+      this.draft(id, { room: select.value });
+      this.draw();
+      if (select.value === OTHER) this.shadowRoot.querySelector(`[data-id="${CSS.escape(`other-${id}`)}"]`).focus();
+    });
+    const field = el("div", {}, el("label", {}, suggested ? `${t.room} (${t.suggested})` : t.room, select));
+    if (typing) field.append(el("label", {}, t.newRoom, this.input(`other-${id}`, "", draft.other, (text) => this.draft(id, { other: text }))));
+    field.dataset.part = `room-${id}`;
+    return field;
+  }
+
+  acsStep() {
+    const t = this.t, season = this.seasonLook();
+    if (!this.acs.length) return [el("p", { textContent: t.noAcs })];
+    clearTimeout(this.timer);
+    const looks = this.acs.map((ac) => [ac, this.acLook(ac)]), rest = Math.min(...looks.map(([, l]) => l.rest || Infinity));
+    if (rest < Infinity) this.timer = setTimeout(() => this.draw(), rest + 50);
+    return [el("p", { className: "soft", textContent: t.acHelp }), ...(season ? [this.seasonRow(season)] : []),
+      this.section(null, looks.map(([ac, look]) => this.acRow(ac, look))), el("div", {}, this.link(PRODUCT_LINK, t.acOther))];
+  }
+
+  acRow({ id, name, area }, look) {
+    const t = this.t, room = this._hass.areas[area]?.name, busy = this.working.has(id);
+    const row = this.row(id, el("div", { className: "line" }, el("span", { className: "name", textContent: name }), el("span", { className: "state", textContent: room || t.noRoom })));
+    if (look.problem) {
+      row.append(el("p", { className: "bad", textContent: look.problem }));
+      return row;
+    }
+    const answers = look.steps.filter((s) => look.checked[s] !== undefined);
+    if (answers.length) row.append(el("div", { className: "line" }, ...answers.map((s) => el("span", { className: look.checked[s] ? "good" : "bad",
+      textContent: `${look.checked[s] ? "✓" : "✗"} ${t.result[s][look.checked[s] ? 0 : 1]}` }))));
+    if (look.done) {
+      row.append(el("p", { textContent: look.failed ? t.acBad : t.acOk }), el("div", {}, this.button(`again-${id}`, t.recheck, () => this.recheck(id), { busy })));
+    } else if (look.waiting) {
+      row.append(el("p", { textContent: look.waiting }));
+    } else if (this.sent.get(id) === look.next) {
+      const ask = (did) => this.button(`${did ? "yes" : "no"}-${id}`, did ? t.yes : t.no, () => this.answer(id, look.next, did), { main: did, busy });
+      row.append(el("p", { textContent: t.ask[look.next] }), el("div", { className: "line" }, ask(true), ask(false),
+        this.button(`resend-${id}`, t.again, () => this.sendTo(id, look.next), { busy })));
+    } else {
+      const text = t.send[look.next](look.next === "on" ? look.what : look.other);
+      row.append(el("div", {}, this.button(`send-${id}`, busy ? t.sending : text, () => this.sendTo(id, look.next), { main: true, disabled: look.rest > 0, busy })));
+      if (look.rest) row.append(el("p", { className: "soft", textContent: t.rest }));
+    }
+    row.append(...this.problem(id));
+    return row;
+  }
+
+  groupsStep() {
+    const t = this.t, all = this.suggestions(), open = all.filter((s) => !s.skipped), skipped = all.filter((s) => s.skipped);
+    const names = (items) => items.map((i) => i.name).join(", ");
+    const parts = [el("p", { className: "soft", textContent: t.groupHelp }), ...this.problem("groups")];
+    parts.push(open.length ? this.section(null, open.map((s) => this.row(s.key,
+      el("label", {}, t.name, this.input(`group-${s.key}`, s.name, this.drafts.get(s.key)?.name, (value) => this.draft(s.key, { name: value }))),
+      el("p", { className: "soft", textContent: names(s.members) }), ...this.problem(s.key), el("div", { className: "line" },
+        this.button(`create-${s.key}`, this.working.has(s.key) ? t.creating : t.create, () => this.create(s.key), { main: true, busy: this.working.has(s.key) }),
+        this.button(`skip-${s.key}`, t.skip, () => this.skip(s.key, true)))))) : el("p", { textContent: t.noGroups }));
+    if (skipped.length) {
+      parts.push(this.section(t.skipped, skipped.map((s) => this.row(s.key, el("div", { className: "line" }, el("span", { className: "name", textContent: s.name }),
+        this.button(`suggest-${s.key}`, t.suggestAgain, () => this.skip(s.key, false))), ...this.problem(s.key)))));
+    }
+    const groups = this.items.filter((i) => i.members);
+    if (groups.length) {
+      parts.push(this.section(t.existing, groups.map((g) => {
+        const row = this.row(g.id, el("div", { className: "line" }, el("span", { className: "name", textContent: g.name }),
+          el("span", { className: "state", textContent: String(g.members.length) })));
+        const room = g.kind === "light_group" && this.home.rooms.find((r) => r.id && r.id === g.area);
+        const within = room ? room.items.filter((i) => i.kind === "light_group").flatMap((i) => i.members) : [];
+        const outside = room ? room.items.filter((i) => i.kind === "light" && !within.includes(i.id)) : [];
+        if (outside.length) row.append(el("p", { textContent: t.outside(names(outside)) }), el("div", {}, this.link("/config/helpers", t.helpers)));
+        return row;
+      })));
+    }
+    if (STEPS.every((s) => this.isDone(s))) parts.push(el("p", { className: "good", textContent: `✓ ${t.finished}` }));
+    return parts;
+  }
+}
+
+customElements.define("switcher-home-trial-setup", SetupPage);

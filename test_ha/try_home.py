@@ -27,6 +27,9 @@ UNUSABLE = {"BUSH0001": "ac_no_on", "KEREN": "ac_no_off", "FUJITSU_ASU18RLF_FL":
 USABLE = [remote for remote in ID if remote not in UNUSABLE]
 COOLS_ONLY = "ELEC7019"
 BOILER = "fa0013"
+LAMP, ITS_SECOND_SWITCH = "fa0001", "fa0002"
+SETUP = f"{PRODUCT}/setup"
+CONFIRMED = ["made-up device 1", "made-up device 2"]
 failed = []
 
 
@@ -196,6 +199,11 @@ async def main():
         group = await groups(ha, acs)
         await boiler(ha)
         await linked(ha)
+        await panel(ha, True, "the setup page is in the sidebar, for administrators")
+        await setup_page(ha, acs)
+        await find_lamp(ha)
+        await rooms_and_names(ha)
+        await not_for_others(ha)
 
         await ha.call("select.select_option", acs.season, option="heat")
         check("no errors in the log", await ha.errors(), [])
@@ -209,6 +217,10 @@ async def main():
 
         await boiler_command(ha, "the boiler's time survives a restart", "turn_on", [("on", 3600)])
         await boiler_command(ha, "and it goes off", "turn_off", [("off", 0)])
+        known = await ha.ws(type=f"{SETUP}/get")
+        check("what the setup page remembers survives a restart", (known["devices"], known["skipped"], known["acs"][acs.climate["ELEC7001"]]["checked"]),
+              (CONFIRMED, ["acs"], {"on": True, "off": False}))
+        await removed(ha)
         check("no errors in the log after a restart", await ha.errors(), [])
 
 
@@ -357,6 +369,117 @@ async def linked(ha):
     await ha.options(menu, {"entity_id": [lights[3]]})
     await ha.options(menu, {})   # a form may leave out an empty list
     check("also when the form sends no list", await hidden(), [])
+
+
+async def panel(ha, there, what):
+    found = (await ha.ws(type="get_panels")).get("switcher-home-setup")
+    check(what, bool(found and found["require_admin"]), there)
+    if found:
+        async with ha.session.get(BASE + found["config"]["_panel_custom"]["module_url"]) as r:
+            check("its page is served", (r.status, "switcher-home-trial-setup" in await r.text()), (200, True))
+
+
+async def setup_page(ha, acs):
+    known = await ha.ws(type=f"{SETUP}/get")
+    check("nothing was confirmed yet", (known["loaded"], known["devices"], known["skipped"]), (True, [], []))
+    check("the ACs that can't be controlled", {r: f"ac_{known['acs'][i]['unusable']}" for r, i in acs.climate.items() if known["acs"][i]["unusable"]}, UNUSABLE)
+    check("another temperature to check with", {r: known["acs"][acs.climate[r]]["other_temperature"] for r in USABLE},
+          {r: 24 if r == "ELEC7001" else 22 for r in USABLE})   # that one is set to 26
+    ac = acs.climate["ELEC7001"]
+    await ha.ws(type=f"{SETUP}/save", devices=CONFIRMED)
+    await ha.ws(type=f"{SETUP}/save", skipped=["acs"])
+    known = await ha.ws(type=f"{SETUP}/save", ac={"entity_id": ac, "checked": {"on": True, "off": False}})
+    check("each is saved, and the others stay", (known["devices"], known["skipped"], known["acs"][ac]["checked"]), (CONFIRMED, ["acs"], {"on": True, "off": False}))
+    text = (await ha.ws(type=f"{SETUP}/save", ac={"entity_id": "light.no_such", "checked": {}})).get("error")
+    check("a check of something else is refused", text, "Not a Switcher device")
+    check("the backup's settings are where the page reads them", (await ha.ws(type="backup/config/info"))["config"]["schedule"]["recurrence"], "never")
+    config = await ha.ws(type="get_config")
+    check("and the home's own", [key for key in ("version", "components", "time_zone", "country", "latitude", "longitude") if key not in config], [])
+
+
+async def light_of(ha, device_id):
+    return next(e["entity_id"] for e in await ha.ws(type="config/entity_registry/list")
+                if e["platform"] == SWITCHER and e["entity_id"].startswith("light.") and e["unique_id"].startswith(device_id))
+
+
+async def find_lamp(ha):
+    lamp, second = await light_of(ha, LAMP), await light_of(ha, ITS_SECOND_SWITCH)
+    before = len(log())
+    first, busy = await asyncio.gather(ha.ws(type=f"{SETUP}/flash", entity_id=lamp), later(2, ha.ws(type=f"{SETUP}/flash", entity_id=second)))
+    check("the lamp's second switch is found", first, {"also": [second]})
+    check("one light at a time", busy.get("error"), "Another light is being switched")
+    sent = [e for e in log()[before:] if e["what"] == "command"]
+    check("only that lamp was switched, on and off", [(e["id"], e["value"]) for e in sent], [(LAMP, "01"), (LAMP, "00")])
+    check("with 10 seconds between", len(sent) == 2 and 9.5 < sent[1]["at"] - sent[0]["at"] < 13)
+    check("it is as it was", [(await ha.state(i))["state"] for i in (lamp, second)], ["off", "off"])
+    await ha.call("light.turn_on", lamp)
+    before, start = len(log()), time.time()
+    check("a lamp that is on", await ha.ws(type=f"{SETUP}/flash", entity_id=lamp), {"also": [second]})
+    sent = [e for e in log()[before:] if e["what"] == "command"]
+    check("goes off and on again", [(e["id"], e["value"]) for e in sent], [(LAMP, "00"), (LAMP, "01")])
+    check("it wasn't switched right after it went on", len(sent) == 2 and sent[0]["at"] - start > 8)
+    await ha.call("light.turn_off", lamp)
+    text = (await ha.ws(type=f"{SETUP}/flash", entity_id="light.no_such")).get("error")
+    check("only a Switcher light", bool(text and "isn't a Switcher light" in text) or text, True)
+
+
+async def later(seconds, work):
+    await asyncio.sleep(seconds)
+    return await work
+
+
+async def rooms_and_names(ha):
+    """What the page does itself (setup-actions.js), with the same commands."""
+    room = await ha.ws(type="config/area_registry/create", name="Made-up room")
+    check("a room is created", room.get("area_id") in {a["area_id"] for a in await ha.ws(type="config/area_registry/list")})
+    lights = [await light_of(ha, "fa0003"), await light_of(ha, "fa0004")]
+    entity = next(e for e in await ha.ws(type="config/entity_registry/list") if e["entity_id"] == lights[0])
+    await ha.ws(type="config/device_registry/update", device_id=entity["device_id"], name_by_user="Renamed", area_id=room["area_id"])
+    check("a light is called what its device is", (await ha.state(lights[0]))["attributes"]["friendly_name"], "Renamed")
+
+    flow = "/api/config/config_entries/flow"
+    step = await ha.http(flow, {"handler": "group"})
+    check("a group's form starts with a menu", (step.get("type"), "light" in step.get("menu_options", [])), ("menu", True))
+    step = await ha.http(f"{flow}/{step['flow_id']}", {"next_step_id": "light"})
+    check("then a form", step.get("type"), "form")
+    step = await ha.http(f"{flow}/{step['flow_id']}", {"name": "Made-up lights", "entities": lights, "hide_members": False, "all": False})
+    check("the group is created", step.get("type"), "create_entry")
+
+    async def group():
+        return next((e for e in await ha.ws(type="config/entity_registry/list") if e["config_entry_id"] == step["result"]["entry_id"]), None)
+
+    entity = await until("the group's entity", group, 10)
+    answer = await ha.ws(type="config/entity_registry/update", entity_id=entity["entity_id"], area_id=room["area_id"])
+    check("it is put in the room", answer["entity_entry"]["area_id"], room["area_id"])
+    check("it holds the lights", (await ha.state(entity["entity_id"]))["attributes"]["entity_id"], lights)
+
+
+async def not_for_others(ha):
+    """Someone who isn't an administrator gets none of the setup page's commands."""
+    client, password = BASE + "/", secrets.token_urlsafe(18)
+    user = (await ha.ws(type="config/auth/create", name="Guest", group_ids=["system-users"]))["user"]
+    await ha.ws(type="config/auth_provider/homeassistant/create", user_id=user["id"], username="guest", password=password)
+    step = await ha.http("/auth/login_flow", {"client_id": client, "handler": ["homeassistant", None], "redirect_uri": client})
+    step = await ha.http(f"/auth/login_flow/{step['flow_id']}", {"client_id": client, "username": "guest", "password": password})
+    guest = HomeAssistant(ha.session)
+    guest.token = (await guest.http("/auth/token", {"client_id": client, "grant_type": "authorization_code", "code": step["result"]}, form=True))["access_token"]
+    check("the guest is let in", (await guest.ws(type="auth/current_user")).get("is_admin"), False)
+    for command, data in (("get", {}), ("save", {"devices": []}), ("flash", {"entity_id": await light_of(ha, LAMP)})):
+        check(f"but not to {command}", (await guest.ws(type=f"{SETUP}/{command}", **data)).get("error"), "Unauthorized")
+
+
+async def removed(ha):
+    entry = next(e["entry_id"] for e in await ha.ws(type="config_entries/get") if e["domain"] == PRODUCT)
+    await panel(ha, True, "the setup page is there after a restart")
+    await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by="user")
+    await panel(ha, False, "it goes when the integration is disabled")
+    await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by=None)
+    await panel(ha, True, "and comes back")
+    stored = os.path.join(CONFIG, ".storage", f"{PRODUCT}.setup")
+    check("what it remembers is stored", os.path.exists(stored))
+    await ha.http(f"/api/config/config_entries/entry/{entry}", method="DELETE")
+    await panel(ha, False, "it goes when the integration is removed")
+    check("with what it remembered", os.path.exists(stored), False)
 
 
 asyncio.run(main())

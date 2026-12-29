@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv, service
 from homeassistant.loader import async_get_integration
 
-from . import ac_commands, ac_settings
+from . import ac_commands, ac_settings, setup_page
 from .const import DOMAIN, HAS_SETTINGS, SERVICE_TURN_ON_WITH
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -45,25 +45,35 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
     service.async_register_platform_entity_service(
         hass, DOMAIN, SERVICE_TURN_ON_WITH, entity_domain=SWITCH, schema=TURN_ON_WITH, func="async_turn_on_with",
         required_features=[HAS_SETTINGS])
+    setup_page.async_setup(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.runtime_data = Found()
-    cards = await _serve_cards(hass)
+    files = await _serve_files(hass)
+    cards = f"{files}/home-cards.js"
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     add_extra_js_url(hass, cards)
     entry.async_on_unload(lambda: remove_extra_js_url(hass, cards))
+    await setup_page.async_show(hass, files)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if entry.disabled_by:
+        setup_page.async_hide(hass)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
-async def _serve_cards(hass: HomeAssistant) -> str:
-    """The cards' address. The version is in the path, not after a "?", so the files the cards import are new too after
-    an update, and browsers may keep them."""
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    setup_page.async_hide(hass)
+    await setup_page.async_forget(hass)
+
+
+async def _serve_files(hass: HomeAssistant) -> str:
+    """The address of the cards and the setup page. The version is in the path, not after a "?", so the files they import
+    are new too after an update, and browsers may keep them."""
     version = (await async_get_integration(hass, DOMAIN)).version
     path = f"/{DOMAIN}/{version}"
     served = hass.data.setdefault(SERVED, set())
@@ -71,4 +81,4 @@ async def _serve_cards(hass: HomeAssistant) -> str:
         served.add(path)
         await hass.http.async_register_static_paths(
             [StaticPathConfig(path, os.path.join(os.path.dirname(__file__), "www"), cache_headers=True)])
-    return f"{path}/home-cards.js"
+    return path

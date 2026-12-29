@@ -1,0 +1,196 @@
+"""The setup page's side in Home Assistant: its place in the sidebar, what it remembers, and finding a lamp by switching it.
+
+Remembered is only what can't be read from Home Assistant: which devices were confirmed, what each AC did when it was
+checked, and which suggestions were declined. Rooms, names and groups are Home Assistant's own; the page (www/setup.js)
+reads and changes them there. Every command here is for administrators only.
+"""
+
+import asyncio
+
+import probatio
+
+from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from . import ac_settings
+from .const import CONF_SEASON, DOMAIN, SWITCHER
+from .switch import switcher_id
+
+PATH = "switcher-home-setup"
+TITLE = {"he": "הגדרת הבית", "en": "Home setup"}
+PAGE = f"{DOMAIN}_setup"
+CHECKS = ("on", "temperature", "off")
+REST_S = 10       # between two switches of a light
+FOLLOW_S = 6      # how long a linked light may take to report
+
+
+@callback
+def async_setup(hass: HomeAssistant) -> None:
+    hass.data[PAGE] = SetupPage(hass)
+    for command in (ws_get, ws_save, ws_flash):
+        websocket_api.async_register_command(hass, command)
+
+
+async def async_show(hass: HomeAssistant, files: str) -> None:
+    """Add it to the sidebar. Left alone when it's there already, so reloading the integration doesn't close it."""
+    if not frontend.async_panel_exists(hass, PATH):
+        await panel_custom.async_register_panel(
+            hass, PATH, "switcher-home-trial-setup", sidebar_title=TITLE.get(hass.config.language, TITLE["en"]),
+            sidebar_icon="mdi:home-edit-outline", module_url=f"{files}/setup.js", require_admin=True)
+
+
+@callback
+def async_hide(hass: HomeAssistant) -> None:
+    frontend.async_remove_panel(hass, PATH, warn_if_unknown=False)
+
+
+async def async_forget(hass: HomeAssistant) -> None:
+    await _page(hass).forget()
+
+
+@callback
+def _page(hass):
+    """Made here when the integration is removed without having been set up."""
+    return hass.data.get(PAGE) or SetupPage(hass)
+
+
+class NotNow(HomeAssistantError):
+    def __init__(self, code, text):
+        super().__init__(text)
+        self.code = code
+
+
+class SetupPage:
+    def __init__(self, hass):
+        self.hass = hass
+        self._store = Store(hass, 1, f"{DOMAIN}.setup")
+        self._lock = asyncio.Lock()
+        self._saved = None
+        self._flashing = False
+
+    async def _load(self):
+        if self._saved is None:
+            self._saved = {"devices": [], "acs": {}, "skipped": [], **(await self._store.async_load() or {})}
+        return self._saved
+
+    async def save(self, change, acs):
+        """`change` replaces whole lists; `acs` only the results of the ACs in it."""
+        async with self._lock:
+            saved = await self._load()
+            self._saved = {**saved, **change, "acs": {**saved["acs"], **acs}}
+            await self._store.async_save(self._saved)
+
+    async def forget(self):
+        async with self._lock:
+            self._saved = None
+            await self._store.async_remove()
+
+    async def get(self):
+        async with self._lock:
+            saved = await self._load()
+        entry = next(iter(self.hass.config_entries.async_loaded_entries(DOMAIN)), None)
+        acs = {}
+        for entity in er.async_get(self.hass).entities.values() if entry else ():
+            if entity.platform == SWITCHER and entity.domain == "climate":
+                device_id = switcher_id(self.hass, entity.entity_id)
+                ac = entry.runtime_data.switches.get(device_id)
+                season = entry.options.get(CONF_SEASON, ac_settings.COOL)
+                acs[entity.entity_id] = {
+                    "unusable": entry.runtime_data.unusable.get(device_id),
+                    "other_temperature": ac_settings.other_temperature(ac.remote, ac.setting, season) if ac and ac.remote else None,
+                    "checked": saved["acs"].get(device_id, {}),
+                }
+        return {"loaded": entry is not None, "devices": saved["devices"], "skipped": saved["skipped"], "acs": acs}
+
+    async def flash(self, entity_id, context):
+        """Switch a light, wait, and switch it back. Returns the other Switcher lights that did the same: they are
+        probably wall switches of the same lamp."""
+        lights = [e.entity_id for e in er.async_get(self.hass).entities.values() if e.platform == SWITCHER and e.domain == "light"]
+        if entity_id not in lights:
+            raise NotNow("not_found", f"{entity_id} isn't a Switcher light")
+        if self._flashing:
+            raise NotNow("busy", "Another light is being switched")
+        self._flashing = True
+        try:
+            while (left := REST_S - (dt_util.utcnow() - self._connected(entity_id).last_changed).total_seconds()) > 0:
+                await asyncio.sleep(left)
+            others = [i for i in lights if i != entity_id]
+            was, before = self._connected(entity_id).state, self._states(others)
+            try:
+                await self._switch(entity_id, STATE_ON if was == STATE_OFF else STATE_OFF, context)
+                await asyncio.sleep(REST_S)
+                during = self._states(others)
+            finally:   # also when switching it failed half way
+                if self._states([entity_id]) != {entity_id: was}:
+                    await self._switch(entity_id, was, context)
+            followed = {i: before[i] for i in others if {before[i], during[i]} == {STATE_ON, STATE_OFF}}
+            for _ in range(FOLLOW_S if followed else 0):
+                if self._states(followed) == followed:
+                    break
+                await asyncio.sleep(1)
+            after = self._states(followed)
+            return [i for i in followed if after[i] == followed[i]]
+        finally:
+            self._flashing = False
+
+    def _states(self, entity_ids):
+        return {i: state.state if (state := self.hass.states.get(i)) else None for i in entity_ids}
+
+    def _connected(self, entity_id):
+        """Its state. An action skips a light that isn't connected without an error, so that is checked first."""
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state not in (STATE_ON, STATE_OFF):
+            raise NotNow("not_connected", f"{entity_id} isn't connected")
+        return state
+
+    async def _switch(self, entity_id, to, context):
+        await self.hass.services.async_call("light", f"turn_{to}", {ATTR_ENTITY_ID: entity_id}, blocking=True, context=context)
+
+
+@websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/setup/get"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_get(hass, connection, msg):
+    connection.send_result(msg["id"], await _page(hass).get())
+
+
+@websocket_api.websocket_command({
+    probatio.Required("type"): f"{DOMAIN}/setup/save",
+    probatio.Optional("devices"): [str],   # every confirmed one, by Home Assistant's device ID
+    probatio.Optional("skipped"): [str],   # every declined suggestion
+    probatio.Optional("ac"): {probatio.Required(ATTR_ENTITY_ID): str,
+                              probatio.Required("checked"): {probatio.Optional(check): bool for check in CHECKS}},
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save(hass, connection, msg):
+    page, acs = _page(hass), {}
+    if "ac" in msg:
+        device_id = switcher_id(hass, msg["ac"][ATTR_ENTITY_ID])
+        if device_id is None:
+            connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Not a Switcher device")
+            return
+        acs[device_id] = msg["ac"]["checked"]
+    await page.save({key: msg[key] for key in ("devices", "skipped") if key in msg}, acs)
+    connection.send_result(msg["id"], await page.get())
+
+
+@websocket_api.websocket_command({
+    probatio.Required("type"): f"{DOMAIN}/setup/flash",
+    probatio.Required(ATTR_ENTITY_ID): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_flash(hass, connection, msg):
+    """It goes on when the page is closed, so the light is always switched back."""
+    try:
+        also = await _page(hass).flash(msg[ATTR_ENTITY_ID], connection.context(msg))
+    except NotNow as err:
+        connection.send_error(msg["id"], err.code, str(err))
+    else:
+        connection.send_result(msg["id"], {"also": also})
