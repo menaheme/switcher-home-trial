@@ -338,6 +338,7 @@ async def boiler(ha):
     await asyncio.sleep(1)
     await boiler_command(ha, "nothing is sent without Home Assistant's own switch", "turn_on", [], "disabled or not connected")
     await ha.ws(type="config/entity_registry/update", entity_id=own, disabled_by=None)
+    ha.enabled_at = time.time()
     entry = next(e for e in await ha.ws(type="config_entries/get") if e["domain"] == SWITCHER)
     await ha.http(f"/api/config/config_entries/entry/{entry['entry_id']}/reload", {})
     await until("Home Assistant's own switch", lambda: shows(ha, own), 30)
@@ -407,6 +408,8 @@ async def light_of(ha, device_id):
 
 async def find_lamp(ha):
     lamp, second = await light_of(ha, LAMP), await light_of(ha, ITS_SECOND_SWITCH)
+    # Home Assistant reloads an integration 30 seconds after one of its entities is enabled again, as boiler() did
+    await asyncio.sleep(max(0, ha.enabled_at + 33 - time.time()))
     before = len(log())
     first, busy = await asyncio.gather(ha.ws(type=f"{SETUP}/flash", entity_id=lamp), later(2, ha.ws(type=f"{SETUP}/flash", entity_id=second)))
     check("the lamp's second switch is found", first, {"also": [second]})
@@ -417,15 +420,11 @@ async def find_lamp(ha):
     check("it is as it was", [(await ha.state(i))["state"] for i in (lamp, second)], ["off", "off"])
     check("it is turned on", await ha.call("light.turn_on", lamp), None)
     await asyncio.sleep(1)
-    lit = await ha.state(lamp)
-    check("and it is on", lit["state"], "on")
+    check("and it is on", (await ha.state(lamp))["state"], "on")
     before, start = len(log()), time.time()
     check("a lamp that is on", await ha.ws(type=f"{SETUP}/flash", entity_id=lamp), {"also": [second]})
     sent = [e for e in log()[before:] if e["what"] == "command"]
     check("goes off and on again", [(e["id"], e["value"]) for e in sent], [(LAMP, "00"), (LAMP, "01")])
-    if [e["value"] for e in sent] != ["00", "01"]:
-        print("         the lamp before that:", lit)
-        print("         everything sent to the lamps:", [e for e in log() if e["what"] == "command"], flush=True)
     check("it wasn't switched right after it went on", len(sent) == 2 and sent[0]["at"] - start > 7)
     await ha.call("light.turn_off", lamp)
     text = (await ha.ws(type=f"{SETUP}/flash", entity_id="light.no_such")).get("error")

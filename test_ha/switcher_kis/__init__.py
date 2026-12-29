@@ -6,6 +6,7 @@ nothing is ever sent to, or listened for on, the network.
 
 Every IR code and power change is added to made_up_switcher.jsonl in the configuration folder. A boiler turns itself off after the time that
 came with "on", or after its own "auto shutdown".
+As real devices do, they keep their state when the integration is reloaded; when Home Assistant restarts they start again.
 The action switcher_kis.made_up_unplug makes devices stop answering and reporting.
 """
 
@@ -56,8 +57,9 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.runtime_data = {}
-    home = Home(hass, entry)
-    for device, room in made_up_devices():
+    devices, off_at = hass.data.setdefault(f"{DOMAIN}_made_up", (list(made_up_devices()), {}))
+    home = Home(hass, entry, off_at)
+    for device, room in devices:
         await home.add(device, room)
     for port in PORTS:
         server = await asyncio.start_server(home.answer, ADDRESS, port)
@@ -103,10 +105,10 @@ def made_up_devices():
 
 
 class Home:
-    def __init__(self, hass, entry):
+    def __init__(self, hass, entry, off_at):
         self.hass, self.entry = hass, entry
         self.devices, self.remotes, self.unplugged = {}, {}, set()
-        self.off_at = {}   # device ID: when a boiler turns itself off
+        self.off_at = off_at   # device ID: when a boiler turns itself off
 
     async def add(self, device, room):
         self.devices[device.device_id] = device
