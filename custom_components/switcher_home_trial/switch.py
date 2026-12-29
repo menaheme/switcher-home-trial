@@ -1,8 +1,9 @@
-"""One on/off switch per Breeze AC, on the same device as its climate entity, and one per AC group.
+"""One on/off switch per Breeze AC, on the same device as its climate entity, one per AC group, and one per boiler.
 
 Everything about an AC (address, ID, key, remote) is taken from Home Assistant's own Switcher integration while it runs,
 so nothing is entered twice and a changed IP address is picked up. The commands are ac_commands.py's, never climate.*.
 "On" is the AC's own setting (ac_settings.py). An AC whose remote can't turn it on and off gets no switch, but a repair issue.
+A boiler is switched through Home Assistant's own switch for it, and never turned on without a time to turn itself off.
 """
 
 import asyncio
@@ -22,20 +23,32 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
 
 from . import ac_commands, ac_settings
-from .const import CONF_ACS, CONF_GROUPS, CONF_SEASON, DOMAIN, SIGNAL_SEASON, SWITCHER
+from .const import BOILER_MINUTES, CONF_ACS, CONF_BOILERS, CONF_GROUPS, CONF_SEASON, DOMAIN, HAS_SETTINGS, SIGNAL_SEASON, SWITCHER
 
 _LOGGER = logging.getLogger(__name__)
 PARALLEL_UPDATES = 0   # each AC has its own lock
 
 COMMAND_TIMEOUT_S = 30
+BOILERS = (DeviceCategory.WATER_HEATER, DeviceCategory.HEATER)
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    acs, unusable = entry.runtime_data.switches, entry.runtime_data.unusable
+    acs, boilers, unusable = entry.runtime_data.switches, entry.runtime_data.boilers, entry.runtime_data.unusable
+
+    def device_of(coordinator):
+        return dr.async_get(hass).async_get_device_by_identifier((SWITCHER, coordinator.device_id), coordinator.config_entry.entry_id)
 
     async def found(coordinator):
         """A Switcher was found, or the Switcher integration was reloaded and has a new coordinator for it."""
-        if coordinator.data.device_type.category is not DeviceCategory.THERMOSTAT:
+        category = coordinator.data.device_type.category
+        if category in BOILERS:
+            if boiler := boilers.get(coordinator.device_id):
+                boiler.follow(coordinator)
+                return
+            boilers[coordinator.device_id] = boiler = BoilerSwitch(entry, coordinator)
+            boiler.device_entry = device_of(coordinator)
+            async_add_entities([boiler])
+        if category is not DeviceCategory.THERMOSTAT:
             return
         if ac := acs.get(coordinator.device_id):
             ac.follow(coordinator)
@@ -52,9 +65,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
             return
         unusable.pop(coordinator.device_id, None)
         ir.async_delete_issue(hass, DOMAIN, issue)
-        ac.device_entry = dr.async_get(hass).async_get_device_by_identifier(
-            (SWITCHER, coordinator.device_id), coordinator.config_entry.entry_id
-        )
+        ac.device_entry = device_of(coordinator)
         async_add_entities([ac])
 
     @callback
@@ -84,23 +95,20 @@ def _group_id(entry, name):
     return f"{entry.entry_id}-group-{name}"
 
 
-class AcSwitch(SwitchEntity):
+class SwitcherSwitch(SwitchEntity):
+    """Follows one Switcher, also when the Switcher integration is reloaded."""
+
     _attr_has_entity_name = True
-    _attr_name = None            # the device's name
     _attr_should_poll = False
-    _attr_icon = "mdi:air-conditioner"
 
     def __init__(self, entry, coordinator):
         self.entry = entry
         self.coordinator = coordinator
-        self.remote = None
         self._attr_unique_id = coordinator.device_id
-        self._lock = asyncio.Lock()
-        self._sent = None        # what was just sent, until the Breeze reports
+        self._sent = None        # what was just sent, until the Switcher reports
         self._stop_following = None
 
     async def async_added_to_hass(self):
-        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_SEASON, self.async_write_ha_state))
         self.follow(self.coordinator)
 
     async def async_will_remove_from_hass(self):
@@ -129,6 +137,53 @@ class AcSwitch(SwitchEntity):
     @property
     def is_on(self):
         return self._sent if self._sent is not None else self.coordinator.data.device_state is DeviceState.ON
+
+
+class BoilerSwitch(SwitcherSwitch):
+    """Every "on" carries the time after which the Switcher turns itself off, so it does even if Home Assistant has stopped.
+    Turning it on again starts that time anew."""
+
+    _attr_translation_key = "boiler"
+    _attr_icon = "mdi:water-boiler"
+
+    @property
+    def minutes(self):
+        return self.entry.options.get(CONF_BOILERS, {}).get(self.coordinator.device_id, BOILER_MINUTES)
+
+    @property
+    def extra_state_attributes(self):
+        return {"off_after_minutes": self.minutes}
+
+    async def async_turn_on(self, **kwargs):
+        await self._command(True, SWITCHER, "turn_on_with_timer", timer_minutes=self.minutes)
+
+    async def async_turn_off(self, **kwargs):
+        await self._command(False, "switch", "turn_off")
+
+    async def _command(self, on, domain, action, **data):
+        """An action skips an entity that is disabled or unavailable without an error, so that is checked first."""
+        own = er.async_get(self.hass).async_get_entity_id("switch", SWITCHER, f"{self.coordinator.device_id}-{self.coordinator.mac_address}")
+        state = own and self.hass.states.get(own)
+        if state is None or state.state == STATE_UNAVAILABLE:
+            raise HomeAssistantError(f"{self.coordinator.name}: the Switcher integration's own switch is disabled or not connected")
+        await self.hass.services.async_call(domain, action, {ATTR_ENTITY_ID: own, **data}, blocking=True, context=self._context)
+        self._sent = on
+        self.async_write_ha_state()
+
+
+class AcSwitch(SwitcherSwitch):
+    _attr_name = None            # the device's name
+    _attr_icon = "mdi:air-conditioner"
+    _attr_supported_features = HAS_SETTINGS
+
+    def __init__(self, entry, coordinator):
+        super().__init__(entry, coordinator)
+        self.remote = None
+        self._lock = asyncio.Lock()
+
+    async def async_added_to_hass(self):
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_SEASON, self.async_write_ha_state))
+        await super().async_added_to_hass()
 
     @property
     def setting(self):
@@ -186,6 +241,7 @@ class AcGroup(SwitchEntity):
 
     _attr_should_poll = False
     _attr_icon = "mdi:air-conditioner"
+    _attr_supported_features = HAS_SETTINGS
 
     def __init__(self, entry, group):
         self._acs = entry.runtime_data

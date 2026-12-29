@@ -1,8 +1,8 @@
-"""Tries the ACs in a running, new test Home Assistant that has the made-up Switcher (pack.py). Run it inside Home Assistant's container:
+"""Tries the ACs, the boiler and the lamps in a running, new test Home Assistant that has the made-up Switcher (pack.py). Run it inside Home Assistant's container:
 
-    docker exec -i <container> python3 - < test_ha/try_acs.py
+    docker exec -i <container> python3 - < test_ha/try_home.py
 
-It creates the first user, adds both integrations, and checks every IR code the made-up ACs received. Exits with 1 if a check failed.
+It creates the first user, adds both integrations, and checks every command the made-up devices received. Exits with 1 if a check failed.
 Never run it on a Home Assistant that controls a home.
 """
 
@@ -26,6 +26,7 @@ ID = {remote: f"fa{n:04x}" for n, remote in enumerate(
 UNUSABLE = {"BUSH0001": "ac_no_on", "KEREN": "ac_no_off", "FUJITSU_ASU18RLF_FL": "ac_no_off", "MITS7004": "ac_no_codes"}
 USABLE = [remote for remote in ID if remote not in UNUSABLE]
 COOLS_ONLY = "ELEC7019"
+BOILER = "fa0013"
 failed = []
 
 
@@ -47,6 +48,15 @@ async def until(what, test, seconds=120):
         if time.monotonic() > end:
             sys.exit(f"gave up waiting: {what}")
         await asyncio.sleep(1)
+
+
+def log():
+    """What the made-up devices noted so far."""
+    path = os.path.join(CONFIG, "made_up_switcher.jsonl")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as file:
+        return [json.loads(line) for line in file]
 
 
 class HomeAssistant:
@@ -145,13 +155,8 @@ class Acs:
 
     def received(self):
         """Every IR code so far: (remote, its names in the remote's codes)."""
-        path = os.path.join(CONFIG, "made_up_switcher.jsonl")
-        if not os.path.exists(path):
-            return []
-        with open(path, encoding="utf-8") as file:
-            lines = [json.loads(line) for line in file]
         remote = {i: r for r, i in ID.items()}
-        return [(remote[e["id"]], e["keys"]) for e in lines if e["what"] == "ir"]
+        return [(remote[e["id"]], e["keys"]) for e in log() if e["what"] == "ir"]
 
     async def codes(self, what, action, entity_id, want, error=None, **data):
         """Calls the action and checks the codes that arrived ({remote: name without on_}), and the error. One code each; "off" is sent twice."""
@@ -189,6 +194,8 @@ async def main():
         await season(ha, acs)
         await settings(ha, acs)
         group = await groups(ha, acs)
+        await boiler(ha)
+        await linked(ha)
 
         await ha.call("select.select_option", acs.season, option="heat")
         check("no errors in the log", await ha.errors(), [])
@@ -200,6 +207,8 @@ async def main():
         await acs.codes("the group after a restart", "switch.turn_on", group, {"ELEC7001": "ah21_f1", "FUJI7001": "ah23_f0", "ELEC7022": "ah23_f0"})
         await acs.codes("the group goes off", "switch.turn_off", group, {"ELEC7001": "off", "FUJI7001": "off", "ELEC7022": "off"})
 
+        await boiler_command(ha, "the boiler's time survives a restart", "turn_on", [("on", 3600)])
+        await boiler_command(ha, "and it goes off", "turn_off", [("off", 0)])
         check("no errors in the log after a restart", await ha.errors(), [])
 
 
@@ -271,6 +280,83 @@ async def groups(ha, acs):
                     mode="heat", temperature=21, fan="high")
     await acs.codes("the group off", "switch.turn_off", group, {"ELEC7001": "off", "FUJI7001": "off", "ELEC7022": "off"})
     return group
+
+
+async def boiler_switches(ha):
+    """The product's switch, and Home Assistant's own."""
+    entities = [e for e in await ha.ws(type="config/entity_registry/list")
+                if e["entity_id"].startswith("switch.") and e["unique_id"].startswith(BOILER)]
+    return [next((e["entity_id"] for e in entities if e["platform"] == platform), None) for platform in (PRODUCT, SWITCHER)]
+
+
+async def boiler_command(ha, what, action, want, error=None, domain="switch", **data):
+    """Checks what the made-up boiler received: on or off, and the seconds until it turns itself off."""
+    switch, own = await boiler_switches(ha)
+    before = len(log())
+    text = await ha.call(f"{domain}.{action}", switch, **data)
+    await asyncio.sleep(1.5)
+    check(what, [(e["state"], e.get("seconds")) for e in log()[before:] if e["id"] == BOILER], want)
+    if error:
+        check(f"{what}: says why", bool(text and error in text) or text, True)
+    else:
+        check(f"{what}: no error", text, None)
+        check(f"{what}: both switches show it", [(await ha.state(i))["state"] for i in (switch, own)], [want[-1][0]] * 2)
+
+
+async def boiler(ha):
+    switch, own = await boiler_switches(ha)
+    check("the boiler has a switch here", bool(switch and own))
+    await boiler_command(ha, "the boiler on, with a time to go off", "turn_on", [("on", 9000)])
+    await boiler_command(ha, "on again: its time starts anew", "turn_on", [("on", 9000)])
+    await boiler_command(ha, "the boiler off", "turn_off", [("off", 0)])
+    await boiler_command(ha, "an AC's settings aren't for a boiler", "turn_on_with", [], "does not support", domain=PRODUCT, mode="cool")
+
+    menu = {"next_step_id": "boiler"}
+    step = await ha.options(menu)
+    check("one boiler: its form at once", (step.get("step_id"), [f.get("default") for f in step["data_schema"]]), ("boiler_settings", [150]))
+    step = await ha.options(menu, {"minutes": 200})
+    check("no more than 150 minutes", step.get("http_error"), 400)
+    step = await ha.options(menu, {"minutes": 60})
+    check("the boiler's time is saved", step.get("type"), "create_entry")
+    await until("the boiler after a reload", lambda: shows(ha, switch, off_after_minutes=60), 30)
+    await boiler_command(ha, "on for an hour", "turn_on", [("on", 3600)])
+    await boiler_command(ha, "and off", "turn_off", [("off", 0)])
+
+    await ha.ws(type="config/entity_registry/update", entity_id=own, disabled_by="user")
+    await asyncio.sleep(1)
+    await boiler_command(ha, "nothing is sent without Home Assistant's own switch", "turn_on", [], "disabled or not connected")
+    await ha.ws(type="config/entity_registry/update", entity_id=own, disabled_by=None)
+    entry = next(e for e in await ha.ws(type="config_entries/get") if e["domain"] == SWITCHER)
+    await ha.http(f"/api/config/config_entries/entry/{entry['entry_id']}/reload", {})
+    await until("Home Assistant's own switch", lambda: shows(ha, own), 30)
+    await boiler_command(ha, "on after the Switcher integration was reloaded", "turn_on", [("on", 3600)])
+    await boiler_command(ha, "and off again", "turn_off", [("off", 0)])
+
+
+async def shows(ha, entity_id, **attributes):
+    state = await ha.state(entity_id)
+    return state.get("state") in ("on", "off") and attributes.items() <= state["attributes"].items()
+
+
+async def linked(ha):
+    async def hidden():
+        return [e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["hidden_by"]]
+
+    menu = {"next_step_id": "linked"}
+    step = await ha.options(menu)
+    lights = [o["value"] for o in step["data_schema"][0]["selector"]["select"]["options"]]
+    check("the form lists the Switcher lights", len(lights), 12)
+    step = await ha.options(menu, {"entity_id": [lights[3]]})
+    check("the second switch is saved", step.get("type"), "create_entry")
+    check("it is hidden, and nothing else", await hidden(), [lights[3]])
+    check("it still works", (await ha.state(lights[3])).get("state"), "off")
+    step = await ha.options(menu)
+    check("the form shows what is hidden", step["data_schema"][0].get("description"), {"suggested_value": [lights[3]]})
+    await ha.options(menu, {"entity_id": []})
+    check("it can be shown again", await hidden(), [])
+    await ha.options(menu, {"entity_id": [lights[3]]})
+    await ha.options(menu, {})   # a form may leave out an empty list
+    check("also when the form sends no list", await hidden(), [])
 
 
 asyncio.run(main())

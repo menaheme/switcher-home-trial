@@ -1,7 +1,7 @@
 # Switcher home (trial)
 
 A Home Assistant integration that sets up a home with [Switcher](https://www.home-assistant.io/integrations/switcher_kis/) lights and
-Breeze ACs: switches for the ACs, a page with the home's devices by room, and schedules, in Hebrew and English.
+Breeze ACs: switches for the ACs and the boiler, a page with the home's devices by room, and schedules, in Hebrew and English.
 
 > **This is a trial, not a product.** It has only been tried on a test Home Assistant with made-up devices. Don't install it on a
 > Home Assistant that runs your home. Anything here can change or disappear without notice, including the name.
@@ -17,6 +17,9 @@ Breeze ACs: switches for the ACs, a page with the home's devices by room, and sc
 - **AC groups**, added in the integration's options. Each AC turns on with its own settings. If one can't be reached, the others still
   switch and the error names that one.
 - **An action, `switcher_home_trial.turn_on_with`,** turns an AC or a group on with other settings, once.
+- **A boiler that turns itself off:** its switch here always sends the Switcher a time to turn off, 150 minutes unless you set less in the
+  options. It works even if Home Assistant has stopped. Home Assistant's own switch for the boiler doesn't do that.
+- **A lamp with two wall switches is shown once:** choose the second switch in the options, and it is hidden.
 - **Devices card:** lights, ACs, groups and other Switcher devices, sorted by Home Assistant's areas.
 - **Schedule card:** creates a schedule in the [Scheduler component](https://github.com/nielsfaber/scheduler-component). It is always
   created turned off.
@@ -28,6 +31,7 @@ Breeze ACs: switches for the ACs, a page with the home's devices by room, and sc
 - For one remote (ELEC7022) the library sends the swing separately, so it can't be chosen.
 - The schedule card can't choose the mode or temperature yet: an AC turns on with its own settings.
 - An AC receives infrared codes and doesn't answer, so Home Assistant shows what was sent, not what the AC did.
+- Turning a boiler on again while it is on starts its time anew. Turned on at the wall or in the app, only the Switcher app's own limit applies.
 - There is no setup page, holiday calendar or holiday guard yet.
 
 ## Try it on a test Home Assistant

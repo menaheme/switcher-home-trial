@@ -8,7 +8,7 @@
     "step": {
       "init": {
         "title": "Switcher home",
-        "menu_options": { "ac": "What \"on\" means for an AC", "group": "AC groups" }
+        "menu_options": { "ac": "What \"on\" means for an AC", "group": "AC groups", "boiler": "When the boiler turns itself off", "linked": "Two switches for one lamp" }
       },
       "ac": {
         "title": "Which AC?",
@@ -33,15 +33,34 @@
         "title": "AC group",
         "description": "Adds a group, or replaces the one with this name. Leave the ACs empty to remove it.",
         "data": { "name": "Name", "entity_id": "ACs" }
+      },
+      "boiler": {
+        "title": "Which boiler?",
+        "data": { "boiler": "Boiler" }
+      },
+      "boiler_settings": {
+        "title": "{name}",
+        "description": "Whenever it is turned on from here, its Switcher turns it off after this time, even if Home Assistant isn't running.",
+        "data": { "minutes": "Turns itself off after" }
+      },
+      "linked": {
+        "title": "Two switches for one lamp",
+        "description": "Choose the wall switch that only repeats another one. It is hidden, so the lamp is shown once. It keeps working on the wall.",
+        "data": { "entity_id": "Hidden switches" }
       }
     },
     "error": { "no_code": "This AC's remote can't send that together with the other choices." },
     "abort": {
       "no_acs": "No AC that can be controlled is connected now.",
+      "no_boilers": "No boiler is connected now.",
+      "no_lights": "No Switcher lights were found.",
       "not_loaded": "The integration isn't running. Reload it and try again."
     }
   },
   "entity": {
+    "switch": {
+      "boiler": { "name": "with timer" }
+    },
     "select": {
       "season": { "name": "AC season", "state": { "cool": "Cooling", "heat": "Heating" } }
     }

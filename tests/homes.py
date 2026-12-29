@@ -91,6 +91,7 @@ def big(language="he"):
     home.entity("select.season", PRODUCT, "cool", "AC season")
     home.device("heater", "Switcher Touch", "cellar")
     home.entity("switch.heater", SWITCHER, "off", home.t("דוד", "Boiler"), device="heater")
+    home.entity("switch.heater_timed", PRODUCT, "off", home.t("דוד עם טיימר", "Boiler with timer"), device="heater")
     home.device("iron", "Switcher Power Plug", "laundry")
     home.entity("switch.iron", SWITCHER, "off", home.t("שקע", "Plug"), device="iron")
     home.device("shade", "Switcher Runner S11", "studio")

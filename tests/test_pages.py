@@ -90,7 +90,14 @@ class Pages(browser.PageTest):
         self.assertEqual(self.calls(), [
             ["light.turn_off", {"entity_id": "light.attic_lamp"}], ["switch.turn_off", {"entity_id": "switch.cellar_ac"}],
             ["switch.turn_on", {"entity_id": "switch.attic_ac"}], ["switch.turn_off", {"entity_id": "switch.upper_acs"}],   # partly on
-            ["switch.turn_on", {"entity_id": "switch.heater"}], ["cover.open_cover", {"entity_id": "cover.shade"}]])
+            ["switch.turn_on", {"entity_id": "switch.heater_timed"}], ["cover.open_cover", {"entity_id": "cover.shade"}]])
+
+    def test_a_boiler_is_never_switched_without_its_cut_off(self):
+        home = homes.big("en")
+        del home.entities["switch.heater_timed"], home.states["switch.heater_timed"]
+        self.show(home)
+        self.assertEqual(self.state("switch.heater"), "Not set up yet")
+        self.assertTrue(self.row("switch.heater").is_disabled())
 
     def test_a_second_tap_while_busy_sends_nothing(self):
         self.show(homes.one_light("en"))

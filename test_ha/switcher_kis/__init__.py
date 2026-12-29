@@ -4,7 +4,8 @@ Installed as custom_components/switcher_kis on a test Home Assistant (pack.py), 
 and Switcher library are the real ones; only discovery is replaced. The devices answer on this machine's own 127.0.0.1, and
 nothing is ever sent to, or listened for on, the network.
 
-Every IR code and power change is added to made_up_switcher.jsonl in the configuration folder.
+Every IR code and power change is added to made_up_switcher.jsonl in the configuration folder. A boiler turns itself off after the time that
+came with "on", or after its own "auto shutdown".
 The action switcher_kis.made_up_unplug makes devices stop answering and reporting.
 """
 
@@ -104,6 +105,7 @@ class Home:
     def __init__(self, hass, entry):
         self.hass, self.entry = hass, entry
         self.devices, self.remotes, self.unplugged = {}, {}, set()
+        self.off_at = {}   # device ID: when a boiler turns itself off
 
     async def add(self, device, room):
         self.devices[device.device_id] = device
@@ -125,6 +127,12 @@ class Home:
 
     async def report_all(self, now):
         for device in self.devices.values():
+            if device.device_id in self.off_at:
+                left = max(0, round(self.off_at[device.device_id] - time.time()))
+                device.remaining_time = str(timedelta(seconds=left)).zfill(8)
+                if not left:
+                    del self.off_at[device.device_id]
+                    self.power(device, DeviceState.OFF, "time is up")
             self.report(device)
 
     def log(self, device, what, **details):
@@ -135,9 +143,9 @@ class Home:
         with open(self.hass.config.path(LOG), "a", encoding="utf-8") as file:
             file.write(line + "\n")
 
-    def power(self, device, state, why):
+    def power(self, device, state, why, **details):
         device.device_state = state
-        self.log(device, "power", state=state.display, why=why)
+        self.log(device, "power", state=state.display, why=why, **details)
 
     # -- what a device does with a packet
 
@@ -175,7 +183,13 @@ class Home:
         elif isinstance(device, SwitcherThermostat):
             self.ir_code(device, packet)
         elif device.device_type.protocol_type == 1:
-            self.power(device, DeviceState.ON if packet[167] == "1" else DeviceState.OFF, "command")
+            on, seconds = packet[167] == "1", int.from_bytes(bytes.fromhex(packet[170:178]), "little")
+            self.power(device, DeviceState.ON if on else DeviceState.OFF, "command", seconds=seconds)
+            if isinstance(device, SwitcherWaterHeater):
+                self.off_at.pop(device.device_id, None)
+                if on:
+                    hours, minutes, rest = map(int, device.auto_shutdown.split(":"))
+                    self.off_at[device.device_id] = time.time() + (seconds or hours * 3600 + minutes * 60 + rest)
         else:
             self.lights_and_shutter(device, packet)
         self.report(device)

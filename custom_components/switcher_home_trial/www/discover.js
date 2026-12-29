@@ -3,13 +3,13 @@
 // discover(hass) -> { rooms: [{ id, name, items }], whole: [item], season }
 //   item: { id, kind, name, area, entity, members? }
 //     id      what the page shows and lists it by
-//     entity  what a tap switches; null when it can't be switched yet (an AC that isn't set up)
+//     entity  what a tap switches; null when it can't be switched yet (an AC or a boiler that isn't set up)
 //     kind    "light" | "light_group" | "ac" | "ac_group" | "boiler" | "plug" | "cover"
 //   whole: groups that belong to no room. A room of null holds the devices that have no area yet, and comes last.
 //   season: the product's choice of cooling or heating for all ACs, or null when no AC is set up
 //
 // Left out: hidden entities, and those with a category (a child lock, a diagnostic sensor). So a wall switch that only
-// repeats another light is left out by hiding it in Home Assistant.
+// repeats another light is left out by hiding it (the integration's options, or Home Assistant's own settings).
 
 export const SWITCHER = "switcher_kis";        // Home Assistant's own Switcher integration
 export const PRODUCT = "switcher_home_trial";
@@ -44,15 +44,17 @@ export function discover(hass) {
     if (Array.isArray(inside) && inside.some((id) => isLight.has(id))) add("light_group", e, { members: [...inside] });
   }
 
-  // The AC itself is only shown. A tap uses the product's switch on the same device, never climate.*
+  // An AC or a boiler itself is only shown. A tap uses the product's switch on the same device: never climate.*, and never a
+  // boiler's own switch, which would leave it on
   const switches = of(PRODUCT, "switch");
-  for (const e of of(SWITCHER, "climate")) {
-    const own = e.device_id && switches.find((s) => s.device_id === e.device_id);
-    add("ac", e, { entity: own ? own.entity_id : null });
-  }
+  const own = (e) => ({ entity: (e.device_id && switches.find((s) => s.device_id === e.device_id)?.entity_id) || null });
+  for (const e of of(SWITCHER, "climate")) add("ac", e, own(e));
   for (const e of switches) if (!e.device_id && Array.isArray(members(e))) add("ac_group", e, { members: [...members(e)] });
 
-  for (const e of of(SWITCHER, "switch")) add(/plug/i.test(hass.devices[e.device_id]?.model || "") ? "plug" : "boiler", e);
+  for (const e of of(SWITCHER, "switch")) {
+    if (/plug/i.test(hass.devices[e.device_id]?.model || "")) add("plug", e);
+    else add("boiler", e, own(e));
+  }
   of(SWITCHER, "cover").forEach((e) => add("cover", e));
 
   const rank = (item) => KIND_ORDER.indexOf(item.kind);

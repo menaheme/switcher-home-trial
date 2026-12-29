@@ -15,7 +15,7 @@ from homeassistant.helpers import config_validation as cv, service
 from homeassistant.loader import async_get_integration
 
 from . import ac_commands, ac_settings
-from .const import DOMAIN, SERVICE_TURN_ON_WITH
+from .const import DOMAIN, HAS_SETTINGS, SERVICE_TURN_ON_WITH
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.SELECT, Platform.SWITCH]
@@ -33,21 +33,23 @@ TURN_ON_WITH = {
 
 
 @dataclass
-class Acs:
-    """The Breeze ACs found so far, by Switcher device ID."""
+class Found:
+    """The ACs and boilers found so far, by Switcher device ID."""
 
-    switches: dict = field(default_factory=dict)
+    switches: dict = field(default_factory=dict)   # of the ACs
+    boilers: dict = field(default_factory=dict)
     unusable: dict = field(default_factory=dict)   # why there is no switch (ac_commands.why_unusable)
 
 
 async def async_setup(hass: HomeAssistant, config) -> bool:
     service.async_register_platform_entity_service(
-        hass, DOMAIN, SERVICE_TURN_ON_WITH, entity_domain=SWITCH, schema=TURN_ON_WITH, func="async_turn_on_with")
+        hass, DOMAIN, SERVICE_TURN_ON_WITH, entity_domain=SWITCH, schema=TURN_ON_WITH, func="async_turn_on_with",
+        required_features=[HAS_SETTINGS])
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    entry.runtime_data = Acs()
+    entry.runtime_data = Found()
     cards = await _serve_cards(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     add_extra_js_url(hass, cards)
