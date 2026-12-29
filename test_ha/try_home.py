@@ -202,6 +202,8 @@ async def main():
         await panel(ha, True, "the setup page is in the sidebar, for administrators")
         await setup_page(ha, acs)
         await find_lamp(ha)
+        await until("the AC switches after the Switcher integration was disabled", lambda: usable(ha, acs), 60)
+        await acs.codes("an AC after that", "switch.turn_off", acs.switch["FUJI7001"], {"FUJI7001": "off"})
         await rooms_and_names(ha)
         await not_for_others(ha)
 
@@ -444,6 +446,10 @@ async def disconnect(ha, after, seconds):
     await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by="user")
     await asyncio.sleep(seconds)
     await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by=None)
+
+
+async def usable(ha, acs):
+    return all([(await ha.state(switch) or {}).get("state") in ("on", "off") for switch in acs.switch.values()])
 
 
 async def later(seconds, work):

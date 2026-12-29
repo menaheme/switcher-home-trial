@@ -114,21 +114,30 @@ class SwitcherSwitch(SwitchEntity):
         self._attr_unique_id = coordinator.device_id
         self._sent = None        # what was just sent, until the Switcher reports
         self._stop_following = None
+        self._added = False
 
     async def async_added_to_hass(self):
+        self._added = True
         self.follow(self.coordinator)
 
     async def async_will_remove_from_hass(self):
+        """Also when the Switcher integration is disabled, which disables everything on its devices. Home Assistant sets this
+        integration up again half a minute after they are enabled."""
+        self._added = False
+        self._leave()
+
+    @callback
+    def _leave(self):
         if self._stop_following:
             self._stop_following()
+            self._stop_following = None
 
     @callback
     def follow(self, coordinator):
         self.coordinator = coordinator
-        if self.hass is None:   # not added yet
+        if not self._added:
             return
-        if self._stop_following:
-            self._stop_following()
+        self._leave()
         self._stop_following = coordinator.async_add_listener(self._reported)
         self.async_write_ha_state()
 
