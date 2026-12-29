@@ -1,11 +1,13 @@
 {
   "domain": "switcher_home_trial",
   "name": "Switcher home (trial)",
-  "codeowners": [],
+  "codeowners": ["@menaheme"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "switcher_kis"],
+  "documentation": "https://github.com/menaheme/switcher-home-trial",
   "integration_type": "service",
   "iot_class": "local_push",
+  "issue_tracker": "https://github.com/menaheme/switcher-home-trial/issues",
   "requirements": [],
   "single_config_entry": true,
   "version": "0.0.1"

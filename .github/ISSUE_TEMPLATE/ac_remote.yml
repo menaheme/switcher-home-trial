@@ -1,0 +1,34 @@
+name: An AC doesn't switch as it should
+description: A Breeze AC that doesn't turn on or off, or turns on with other settings
+labels: [bug, ac]
+body:
+  - type: markdown
+    attributes:
+      value: "**This is public.** Leave out device IDs and keys, and MAC and IP addresses. The remote's model is fine."
+  - type: input
+    id: ac
+    attributes:
+      label: AC brand and model
+    validations:
+      required: true
+  - type: input
+    id: remote
+    attributes:
+      label: Remote model in the Switcher app
+      placeholder: FUJI7001
+  - type: checkboxes
+    id: fails
+    attributes:
+      label: What fails?
+      options:
+        - label: Turning on
+        - label: Turning off
+        - label: It turns on, but not on cool, 24°, automatic fan
+        - label: The Switcher app fails in the same way
+  - type: textarea
+    id: what
+    attributes:
+      label: What did the AC do, and what did Home Assistant show?
+      description: Include the exact error text.
+    validations:
+      required: true

@@ -1,23 +1,40 @@
 # Switcher home (trial)
 
-Trials for a Home Assistant integration that sets up a home with Switcher lights and Breeze ACs. Not usable yet, not published.
+A Home Assistant integration that sets up a home with [Switcher](https://www.home-assistant.io/integrations/switcher_kis/) lights and
+Breeze ACs: switches for the ACs, a page with the home's devices by room, and schedules, in Hebrew and English.
 
-In `custom_components/switcher_home_trial/`:
+> **This is a trial, not a product.** It has only been tried on a test Home Assistant with made-up devices. Don't install it on a
+> Home Assistant that runs your home. Anything here can change or disappear without notice, including the name.
 
-- `ac_commands.py`: AC on (one code with the whole preset) and off.
-- `switch.py`: one switch per Breeze AC found by Home Assistant's own Switcher integration, and one per AC group.
-- `config_flow.py`: adding it asks nothing; its options add, replace or remove an AC group.
-- `__init__.py`: also serves the cards in `www/` to every page.
-- `www/discover.js`: a home's rooms, lights, groups and ACs, read from Home Assistant's areas, devices and entities.
-- `www/schedules.js`: creates a Scheduler schedule that is off and has never run, and reads it back.
-- `www/home-cards.js`: the devices page, and a form that creates one schedule.
+## What it does today
 
-Tests: `python -m unittest discover -s tests`. No Home Assistant, no devices; every home in them is made up (`homes.py`).
-The page tests need Playwright, and on Windows Edge (`browser.py`); they are skipped without it.
+- **One on/off switch per Breeze AC** that Home Assistant's Switcher integration has found. Nothing is typed in again.
+- **AC groups**, added in the integration's options. If one AC can't be reached, the others still switch and the error names that one.
+- **Devices card:** lights, ACs, groups and other Switcher devices, sorted by Home Assistant's areas.
+- **Schedule card:** creates a schedule in the [Scheduler component](https://github.com/nielsfaber/scheduler-component). It is always
+  created turned off.
 
-`fake_switcher.py` and `fake_ha.js` stand in for the Switcher library, Home Assistant and the Scheduler component. They copy rules read in
-those projects' source, so a pass here still has to be repeated in a running Home Assistant.
+## Known limits
 
-`test_ha/` is for that, and only for a test Home Assistant that can't reach any real Switcher: a stand-in for the Switcher integration with
-made-up devices, which hides the built-in one. `python test_ha/pack.py` writes it and the integration as one tar, to unpack in the
-configuration folder. The unit tests don't touch it.
+- "On" always means cool, 24°, automatic fan. It can't be changed yet.
+- The Switcher library's code database has gaps: some AC remotes have no code for that "on", and a few can't always be turned off.
+- An AC receives infrared codes and doesn't answer, so Home Assistant shows what was sent, not what the AC did.
+- There is no setup page, holiday calendar or holiday guard yet.
+
+## Try it on a test Home Assistant
+
+You need Home Assistant 2026.12 or newer with the Switcher integration, and the Scheduler component for the schedule card.
+
+1. In the Marketplace, add `https://github.com/menaheme/switcher-home-trial` as a custom repository of type *Integration*, and install it.
+2. Restart Home Assistant.
+3. Settings → Devices & services → Add integration → *Switcher home (trial)*.
+4. Add the cards to a dashboard: `custom:switcher-home-trial-devices` and `custom:switcher-home-trial-schedule`.
+
+## Development
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the branch rules, the tests, and what each file does. Problems and plans are tracked in
+[Issues](https://github.com/menaheme/switcher-home-trial/issues).
+
+## Licence
+
+None yet: you can read the code here, but no permission is given to reuse it.

@@ -1,0 +1,14 @@
+name: Something to add or change
+description: A feature, a setting or a change to a page
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What should be possible, and when would you use it?
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: How can we tell it's done?
