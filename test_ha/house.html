@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- TEST ONLY: what someone walking through the made-up house would see, read every second from what the made-up Switcher writes. -->
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>הבית המומצא</title>
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 16px; background: #1d2226; color: #eee; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+  section { background: #2b3238; border-radius: 12px; padding: 12px; }
+  h1 { font-size: 20px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  section p { margin: 6px 0; padding: 8px; border-radius: 8px; background: #394249; }
+  section p.on { background: #ffd54a; color: #222; font-weight: 600; }
+</style>
+<h1>מה קורה בבית המומצא</h1>
+<p id="note">טוען…</p>
+<main></main>
+<script>
+  const MODES = { cool: "קירור", heat: "חימום", fan: "אוורור", dry: "ייבוש", auto: "אוטומטי" };
+  const el = (tag, text, className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
+  const says = (x) => {
+    if (x.kind === "shutter") return `פתוח ${x.position}%`;
+    if (!x.on) return "כבוי";
+    return x.kind === "ac" ? `עובד: ${MODES[x.mode] || x.mode} ${x.temperature}°` : "דולק";
+  };
+  let last = "";
+  async function look() {
+    const note = document.getElementById("note");
+    try {
+      const answer = await fetch("made_up_house.json", { cache: "no-store" });
+      if (!answer.ok) throw new Error(answer.status);
+      const text = await answer.text();
+      note.textContent = "מתעדכן כל שנייה. כאן רואים מה באמת נדלק ונכבה.";
+      if (text === last) return;
+      last = text;
+      const rooms = new Map();
+      for (const x of JSON.parse(text)) rooms.set(x.room, [...(rooms.get(x.room) || []), x]);
+      document.querySelector("main").replaceChildren(...[...rooms].map(([room, items]) => {
+        const section = el("section", "");
+        section.append(el("h2", room), ...items.map((x) => el("p", `${x.what}: ${says(x)}`, x.on ? "on" : "")));
+        if (items.some((x) => x.lamp)) section.append(el("small", "שני המתגים מדליקים אותה מנורה"));
+        return section;
+      }));
+    } catch (e) {
+      note.textContent = `אין תשובה (${e.message})`;
+    }
+  }
+  look();
+  setInterval(look, 1000);
+</script>
+</html>

@@ -38,6 +38,9 @@ made-up devices, which hides the built-in one. `python test_ha/pack.py` writes i
 configuration folder. The `tests` check does that in Home Assistant's own container, without a network, and runs `test_ha/try_home.py` there:
 it adds the integration, uses its options, restarts, and reads every command the made-up ACs and boiler received.
 
+To try the setup page as an owner, copy `test_ha/owner_home.json` to the configuration folder as `made_up_home.json`, and `test_ha/house.html`
+to `www/`: the devices then come nameless and without rooms, and `/local/house.html` shows what really goes on and off in the house.
+
 ## Files
 
 In `custom_components/switcher_home_trial/`:

@@ -110,9 +110,9 @@ class HomeAssistant:
         await until("the start", self.running)
 
     async def errors(self):
-        """What Home Assistant logged as an error about this integration."""
+        """What Home Assistant logged as an error about this integration, and what it will stop supporting (helpers.frame)."""
         return [e["message"] for e in await self.ws(type="system_log/list")
-                if e["level"] in ("ERROR", "CRITICAL") and PRODUCT in f"{e['name']} {e['source']} {e['exception']}"]
+                if (e["level"] in ("ERROR", "CRITICAL") or e["name"].endswith("helpers.frame")) and PRODUCT in f"{e['name']} {e['source']} {e['exception']} {e['message']}"]
 
     async def first_user(self):
         client = BASE + "/"

@@ -8,18 +8,22 @@ Every IR code and power change is added to made_up_switcher.jsonl in the configu
 came with "on", or after its own "auto shutdown".
 As real devices do, they keep their state when the integration is reloaded; when Home Assistant restarts they start again.
 The action switcher_kis.made_up_unplug makes devices stop answering and reporting.
+
+With a made_up_home.json in the configuration folder (such as test_ha/owner_home.json) the devices are those in it, without rooms in Home
+Assistant, as an owner finds them. What each one does is written to www/made_up_house.json, which test_ha/house.html (also put in www) shows.
 """
 
 import asyncio
 import copy
 import json
+import os
 import re
 import time
 from datetime import timedelta
 
 from aioswitcher.device import (
-    DeviceState, DeviceType, ShutterChildLock, ShutterDirection, SwitcherLight, SwitcherPowerPlug, SwitcherSingleShutterDualLight,
-    SwitcherThermostat, SwitcherWaterHeater, ThermostatFanLevel, ThermostatMode, ThermostatSwing)
+    DeviceState, DeviceType, ShutterChildLock, ShutterDirection, SwitcherLight, SwitcherPowerPlug, SwitcherShutter,
+    SwitcherSingleShutterDualLight, SwitcherThermostat, SwitcherWaterHeater, ThermostatFanLevel, ThermostatMode, ThermostatSwing)
 from aioswitcher.device.tools import sign_packet_with_crc_key
 
 from homeassistant.components.switcher_kis import CONFIG_SCHEMA, PLATFORMS  # noqa: F401
@@ -57,8 +61,12 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.runtime_data = {}
-    devices, off_at = hass.data.setdefault(f"{DOMAIN}_made_up", (list(made_up_devices()), {}))
+    plan = await hass.async_add_executor_job(read_plan, hass.config.path("made_up_home.json"))
+    devices, off_at = hass.data.setdefault(f"{DOMAIN}_made_up", (list(planned_devices(plan) if plan else made_up_devices()), {}))
     home = Home(hass, entry, off_at)
+    if plan:
+        home.linked = linked_in(plan)
+        entry.async_on_unload(async_track_time_interval(hass, HouseFile(home, plan).write, timedelta(seconds=1)))
     for device, room in devices:
         await home.add(device, room)
     for port in PORTS:
@@ -75,6 +83,43 @@ async def async_setup_entry(hass, entry):
 
 async def async_unload_entry(hass, entry):
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+def read_plan(path):
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as file:
+        return json.load(file)
+
+
+def linked_in(plan):
+    """Two switches with the same "lamp"."""
+    ids = {}
+    for count, item in enumerate(plan, 1):
+        if "lamp" in item:
+            ids.setdefault(item["lamp"], []).append(f"fb{count:04x}")
+    return {a: b for pair in ids.values() for a, b in (pair, pair[::-1])}
+
+
+def planned_devices(plan):
+    """(device, None): the room is known only to who lives there."""
+    for count, item in enumerate(plan, 1):
+        def base(kind):
+            return {"device_type": kind, "device_state": DeviceState.OFF, "device_id": f"fb{count:04x}", "device_key": f"{count:02x}",
+                    "ip_address": ADDRESS, "mac_address": f"02:00:00:00:01:{count:02X}", "name": item["name"], "token_needed": kind.token_needed}
+
+        if item["kind"] == "light":
+            device = SwitcherLight(**base(DeviceType.LIGHT_SL01), light=[DeviceState.OFF])
+        elif item["kind"] == "ac":
+            device = SwitcherThermostat(**base(DeviceType.BREEZE), mode=ThermostatMode.COOL, temperature=21.5, target_temperature=24,
+                                        fan_level=ThermostatFanLevel.AUTO, swing=ThermostatSwing.OFF, remote_id=item["remote"])
+        elif item["kind"] == "boiler":
+            device = SwitcherWaterHeater(**base(DeviceType.TOUCH), power_consumption=0, electric_current=0.0, remaining_time="00:00:00", auto_shutdown="03:00:00")
+        elif item["kind"] == "plug":
+            device = SwitcherPowerPlug(**base(DeviceType.POWER_PLUG), power_consumption=0, electric_current=0.0)
+        else:
+            device = SwitcherShutter(**base(DeviceType.RUNNER), position=[0], direction=[ShutterDirection.SHUTTER_STOP], child_lock=[ShutterChildLock.OFF])
+        yield device, None
 
 
 def made_up_devices():
@@ -104,7 +149,37 @@ def made_up_devices():
         yield breeze(remote, room)
 
 
+class HouseFile:
+    """What someone walking through the house would see."""
+
+    def __init__(self, home, plan):
+        self.home, self.plan, self.last = home, plan, None
+
+    def seen(self, item):
+        device = self.home.devices[f"fb{self.plan.index(item) + 1:04x}"]
+        if item["kind"] == "shutter":
+            return {"position": device.position[0]}
+        if item["kind"] == "light":
+            return {"on": device.light[0] is DeviceState.ON}
+        on = {"on": device.device_state is DeviceState.ON}
+        return {**on, "mode": device.mode.display, "temperature": device.target_temperature} if item["kind"] == "ac" else on
+
+    async def write(self, now):
+        house = [{**item, **self.seen(item)} for item in self.plan]
+        if house != self.last:
+            self.last = house
+            await self.home.hass.async_add_executor_job(self._write, json.dumps(house, ensure_ascii=False))
+
+    def _write(self, text):
+        path = self.home.hass.config.path("www", "made_up_house.json")
+        with open(path + ".new", "w", encoding="utf-8") as file:
+            file.write(text)
+        os.replace(path + ".new", path)   # so the page never reads half of it
+
+
 class Home:
+    linked = LINKED
+
     def __init__(self, hass, entry, off_at):
         self.hass, self.entry = hass, entry
         self.devices, self.remotes, self.unplugged = {}, {}, set()
@@ -120,7 +195,7 @@ class Home:
         coordinator = SwitcherDataUpdateCoordinator(self.hass, self.entry, copy.copy(device))
         coordinator.async_setup()
         self.entry.runtime_data[device.device_id] = coordinator
-        if new:
+        if new and room:
             area = ar.async_get(self.hass).async_get_or_create(room)
             registry.async_update_device(registry.async_get_device_by_identifier(*known).id, area_id=area.id)
 
@@ -246,7 +321,7 @@ class Home:
         kind, index, value = packet[158:162], int(packet[166:168], 16) - 1, packet[168:170]
         if kind == "370a":
             device.light[index] = by_value(DeviceState, value)
-            if other := self.devices.get(LINKED.get(device.device_id)):
+            if other := self.devices.get(self.linked.get(device.device_id)):
                 other.light[0] = device.light[index]
                 self.hass.loop.call_later(FLIP_AFTER_S, self.report, other)
         elif kind == "3701":

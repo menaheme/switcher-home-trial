@@ -1,0 +1,23 @@
+[
+  {"kind": "light", "name": "Switcher Light 5A0C", "room": "סלון", "what": "מנורת תקרה"},
+  {"kind": "light", "name": "Switcher Light 7F31", "room": "סלון", "what": "מנורת קיר"},
+  {"kind": "light", "name": "Switcher Light 22E8", "room": "פינת אוכל", "what": "מנורה"},
+  {"kind": "light", "name": "Switcher Light 91B4", "room": "מטבח", "what": "מנורה"},
+  {"kind": "light", "name": "Switcher Light 0D6F", "room": "מסדרון", "what": "מתג ליד הדלת", "lamp": "hall"},
+  {"kind": "light", "name": "Switcher Light C3A7", "room": "מסדרון", "what": "מתג ליד החדרים", "lamp": "hall"},
+  {"kind": "light", "name": "Switcher Light 48E2", "room": "חדר הורים", "what": "מנורה"},
+  {"kind": "light", "name": "Switcher Light B95D", "room": "חדר של פלוני", "what": "מנורה"},
+  {"kind": "light", "name": "Switcher Light 16FA", "room": "שירותים", "what": "מנורה"},
+  {"kind": "light", "name": "Switcher Light E07B", "room": "אמבטיה", "what": "מנורה"},
+  {"kind": "light", "name": "Switcher Light 3C84", "room": "מרפסת", "what": "מנורה"},
+  {"kind": "ac", "name": "סלון", "remote": "FUJI7001", "room": "סלון", "what": "מזגן"},
+  {"kind": "ac", "name": "מזגן פינת אוכל", "remote": "FUJI7001", "room": "פינת אוכל", "what": "מזגן"},
+  {"kind": "ac", "name": "חדר הורים", "remote": "FUJI7001", "room": "חדר הורים", "what": "מזגן"},
+  {"kind": "ac", "name": "מזגן חדר עבודה", "remote": "FUJI7001", "room": "חדר עבודה", "what": "מזגן"},
+  {"kind": "ac", "name": "מזגן חדר אורחים", "remote": "FUJI7001", "room": "חדר אורחים", "what": "מזגן"},
+  {"kind": "ac", "name": "מזגן פלוני", "remote": "FUJI7001", "room": "חדר של פלוני", "what": "מזגן"},
+  {"kind": "ac", "name": "מזגן אלמונית", "remote": "FUJI7001", "room": "חדר של אלמונית", "what": "מזגן"},
+  {"kind": "boiler", "name": "דוד", "room": "מרפסת שירות", "what": "דוד"},
+  {"kind": "plug", "name": "פלטה", "room": "מטבח", "what": "פלטה"},
+  {"kind": "shutter", "name": "Switcher Runner A2D9", "room": "מרפסת", "what": "תריס"}
+]

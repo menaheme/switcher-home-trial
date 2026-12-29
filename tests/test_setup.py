@@ -246,6 +246,11 @@ class Setup(browser.PageTest):
         self.until("() => !document.querySelector('%s').shadowRoot.querySelector(\"[data-id^='create-']\")" % PAGE)
         groups = [[i["name"], i["area"]] for r in self.js("() => P.discover(FakeHA.hass)")["rooms"] for i in r["items"] if i["kind"] == "light_group"]
         self.assertIn(["Desk", "study"], groups)
+        self.seen("Not finished yet: Devices")
+
+    def test_last_step_says_what_is_left(self):
+        self.show(homes.fresh("he", 2, 2), "groups")
+        self.seen("עוד לא הושלם: מכשירים, חדרים, מזגנים")
 
     def test_opens_where_it_was_left(self):
         self.show(homes.one_light(), "names")

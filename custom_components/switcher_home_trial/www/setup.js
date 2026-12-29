@@ -54,7 +54,7 @@ const TEXT = {
     recheck: "בדיקה מחדש", modes: { cool: "קירור", heat: "חימום", dry: "ייבוש", fan: "מאוורר", auto: "אוטומטי" },
     groupHelp: "קבוצה מדליקה ומכבה כמה מכשירים יחד.", roomLights: (r) => `אורות ${r}`, allAcs: "כל המזגנים", create: "יצירה", creating: "יוצר…", skip: "לא צריך",
     skipped: "הצעות שדחיתם", suggestAgain: "להציע שוב", existing: "הקבוצות בבית", noGroups: "אין הצעות.", unplaced: "הקבוצה נוצרה, אבל לא שויכה לחדר.",
-    outside: (names) => `לא בקבוצה: ${names}`, helpers: "לעריכת קבוצות", finished: "ההגדרה הושלמה. חזרו לכאן כדי להוסיף מכשיר או חדר.",
+    outside: (names) => `לא בקבוצה: ${names}`, helpers: "לעריכת קבוצות", finished: "ההגדרה הושלמה. חזרו לכאן כדי להוסיף מכשיר או חדר.", left: (steps) => `עוד לא הושלם: ${steps}`,
   },
   en: {
     title: "Home setup", menu: "Menu", steps: "Steps", next: "Next", back: "Back", loading: "Loading…", retry: "Try again", done: "done",
@@ -95,7 +95,7 @@ const TEXT = {
     recheck: "Check again", modes: { cool: "cooling", heat: "heating", dry: "drying", fan: "fan", auto: "automatic" },
     groupHelp: "A group turns several devices on and off together.", roomLights: (r) => `${r} lights`, allAcs: "All ACs", create: "Create", creating: "Creating…", skip: "Not needed",
     skipped: "Suggestions you declined", suggestAgain: "Suggest again", existing: "This home's groups", noGroups: "No suggestions.", unplaced: "The group was created, but not put in the room.",
-    outside: (names) => `Not in the group: ${names}`, helpers: "Edit groups", finished: "Setup is finished. Come back here to add a device or a room.",
+    outside: (names) => `Not in the group: ${names}`, helpers: "Edit groups", finished: "Setup is finished. Come back here to add a device or a room.", left: (steps) => `Not finished yet: ${steps}`,
   },
 };
 
@@ -687,7 +687,9 @@ class SetupPage extends HomeCard {
         return row;
       })));
     }
-    if (STEPS.every((s) => this.isDone(s))) parts.push(el("p", { className: "good", textContent: `✓ ${t.finished}` }));
+    const left = STEPS.filter((s) => s !== "groups" && !this.isDone(s));
+    if (left.length) parts.push(el("p", { textContent: t.left(left.map((s) => t.short[s]).join(", ")) }));
+    else if (this.isDone("groups")) parts.push(el("p", { className: "good", textContent: `✓ ${t.finished}` }));
     return parts;
   }
 }
