@@ -8,7 +8,7 @@
     "step": {
       "init": {
         "title": "Switcher home",
-        "menu_options": { "ac": "What \"on\" means for an AC", "group": "AC groups", "boiler": "When the boiler turns itself off", "linked": "Two switches for one lamp" }
+        "menu_options": { "ac": "What \"on\" means for an AC", "boiler": "When the boiler turns itself off", "linked": "Two switches for one lamp" }
       },
       "ac": {
         "title": "Which AC?",
@@ -28,11 +28,6 @@
         "data_description": {
           "mode": "By season: cooling or heating, by the one choice for the whole home."
         }
-      },
-      "group": {
-        "title": "AC group",
-        "description": "Adds a group, or replaces the one with this name. Leave the ACs empty to remove it.",
-        "data": { "name": "Name", "entity_id": "ACs" }
       },
       "boiler": {
         "title": "Which boiler?",

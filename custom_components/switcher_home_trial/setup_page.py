@@ -1,16 +1,18 @@
-"""The setup page's side in Home Assistant: its place in the sidebar, what it remembers, and finding a lamp by switching it.
+"""The setup page's side in Home Assistant: its place in the sidebar, what it remembers, finding a lamp by switching it,
+and AC groups.
 
 Remembered is only what can't be read from Home Assistant: which devices were confirmed, what each AC did when it was
-checked, and which suggestions were declined. Rooms, names and groups are Home Assistant's own; the page (www/setup.js)
-reads and changes them there. Every command here is for administrators only.
+checked, and which suggestions were declined. Rooms, names and light groups are Home Assistant's own; the page
+(www/setup.js) reads and changes them there. AC groups are in this integration's options. Every command here is for administrators only.
 """
 
 import asyncio
+from uuid import uuid4
 
 import probatio
 
 from homeassistant.components import frontend, panel_custom, websocket_api
-from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
+from homeassistant.const import ATTR_ENTITY_ID, CONF_ID, CONF_NAME, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -18,8 +20,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import ac_settings
-from .const import CONF_SEASON, DOMAIN, SWITCHER
-from .switch import switcher_id
+from .const import CONF_GROUPS, CONF_SEASON, DOMAIN, SWITCHER
+from .switch import group_id, switcher_id
 
 PATH = "switcher-home-setup"
 TITLE = {"he": "הגדרת הבית", "en": "Home setup"}
@@ -33,7 +35,7 @@ RETURN_S = 60     # how long to wait for a light that disconnected before it was
 @callback
 def async_setup(hass: HomeAssistant) -> None:
     hass.data[PAGE] = SetupPage(hass)
-    for command in (ws_get, ws_save, ws_flash):
+    for command in (ws_get, ws_save, ws_flash, ws_group):
         websocket_api.async_register_command(hass, command)
 
 
@@ -210,3 +212,48 @@ async def ws_flash(hass, connection, msg):
         connection.send_error(msg["id"], err.code, str(err))
     else:
         connection.send_result(msg["id"], {"also": also})
+
+
+@websocket_api.websocket_command({
+    probatio.Required("type"): f"{DOMAIN}/setup/group",
+    probatio.Optional("group"): str,   # its entity. Without it a new group is made
+    probatio.Optional(CONF_NAME, default=""): str,   # of a new one. Later it's renamed as any entity
+    probatio.Required(ATTR_ENTITY_ID): [str],   # its ACs. Without any the group is removed
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_group(hass, connection, msg):
+    """Makes, changes or removes an AC group, and answers with its entity once that is there."""
+    try:
+        entity_id = await _save_group(hass, msg.get("group"), msg[CONF_NAME].strip(), msg[ATTR_ENTITY_ID])
+    except NotNow as err:
+        connection.send_error(msg["id"], err.code, str(err))
+    else:
+        connection.send_result(msg["id"], {ATTR_ENTITY_ID: entity_id})
+
+
+async def _save_group(hass, entity_id, name, acs):
+    entry = next(iter(hass.config_entries.async_loaded_entries(DOMAIN)), None)
+    if entry is None:
+        raise NotNow("not_loaded", "The integration isn't running")
+    registry, groups = er.async_get(hass), list(entry.options.get(CONF_GROUPS, []))
+    if entity_id is None:
+        if not name or not acs:
+            raise NotNow("invalid_format", "A new group needs a name and an AC")
+        at, group = len(groups), {CONF_ID: uuid4().hex, CONF_NAME: name, ATTR_ENTITY_ID: []}
+    else:
+        entity = registry.async_get(entity_id)
+        at = next((n for n, g in enumerate(groups) if entity and group_id(entry, g) == entity.unique_id), None)
+        if at is None:
+            raise NotNow("not_found", f"{entity_id} isn't an AC group")
+        group = groups[at]
+    for ac in acs:
+        if ac in group[ATTR_ENTITY_ID]:
+            continue
+        device_id = switcher_id(hass, ac)
+        if not ac.startswith("climate.") or device_id is None or device_id in entry.runtime_data.unusable:
+            raise NotNow("invalid_format", f"{ac} isn't an AC that can be controlled")
+    groups[at:at + 1] = [{**group, ATTR_ENTITY_ID: list(dict.fromkeys(acs))}] if acs else []
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_GROUPS: groups})
+    await hass.config_entries.async_reload(entry.entry_id)
+    return registry.async_get_entity_id("switch", DOMAIN, group_id(entry, group))

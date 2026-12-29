@@ -32,11 +32,14 @@ window.FakeHA = (() => {
     F.world = { ...F.world, states: all };
     F.build();
   };
-  // Changes one thing in a registry ("entities", "devices" or "areas") or in "states", and tells the page a moment later
+  // Changes one thing in a registry ("entities", "devices" or "areas") or in "states", and tells the page a moment later.
+  // `change`: what is different, or a function that gets the thing as it is by then. null removes it.
   F.put = (where, id, change) => later(F.lag, () => {
-    F.world = { ...F.world, [where]: { ...F.world[where], [id]: { ...F.world[where][id], ...change } } };
+    const { [id]: now, ...rest } = F.world[where];
+    F.world = { ...F.world, [where]: change === null ? rest : { ...F.world[where], [id]: { ...now, ...(typeof change === "function" ? change(now) : change) } } };
     F.build();
   });
+  const attribute = (id, name, value) => F.put("states", id, (s) => ({ attributes: { ...s.attributes, [name]: value } }));
 
   function callService(domain, service, data) {
     F.calls.push([`${domain}.${service}`, copy(data)]);
@@ -119,7 +122,7 @@ window.FakeHA = (() => {
     const { type, ...data } = copy(msg), w = F.world;
     F.asked.push(msg);
     if (F.faults[type]) return Promise.reject({ code: "unknown_error", message: F.faults[type] });
-    const rename = (id, name) => F.put("states", id, { attributes: { ...w.states[id].attributes, friendly_name: name } });
+    const rename = (id, name) => attribute(id, "friendly_name", name);
     switch (type) {
       case "backup/config/info": return Promise.resolve({ config: { schedule: { recurrence: F.backup } } });
       case "config/area_registry/list": return Promise.resolve(Object.values(w.areas));
@@ -139,10 +142,10 @@ window.FakeHA = (() => {
       case "config/entity_registry/update": {
         const { entity_id, hidden_by, ...change } = data;
         F.put("entities", entity_id, hidden_by === undefined ? change : { ...change, hidden: !!hidden_by });
+        if (change.name) rename(entity_id, change.name);
         return Promise.resolve({});
       }
       case "config/entity_registry/list": return Promise.resolve(Object.values(w.entities));
-      case "config_entries/get": return Promise.resolve([{ entry_id: "product" }]);
       case "switcher_home_trial/setup/save":
         if (data.ac) F.known.checked[data.ac.entity_id] = data.ac.checked;
         for (const k of ["devices", "skipped"]) if (data[k]) F.known[k] = data[k];   // and the same answer as get
@@ -151,27 +154,51 @@ window.FakeHA = (() => {
         return Promise.resolve(copy({ loaded: true, devices: F.known.devices, skipped: F.known.skipped, without_codes: F.known.without_codes, acs: Object.fromEntries(acs.map(({ entity_id: id }) => (
           [id, { unusable: F.known.unusable[id] || null, other_temperature: 22, checked: F.known.checked[id] || {} }]))) }));
       }
+      case "switcher_home_trial/setup/group": {
+        const id = data.group || `switch.made_${F.nextId++}`;
+        if (!data.group) made(id, "switcher_home_trial", "product", data.name, data.entity_id);
+        else if (data.entity_id.length) attribute(id, "entity_id", data.entity_id);
+        else gone(id);
+        return Promise.resolve({ entity_id: data.entity_id.length ? id : null });
+      }
       case "switcher_home_trial/setup/flash": return new Promise((done) => later(1000, () => done({ also: F.also })));
       default: return Promise.reject({ code: "unknown_command", message: type });
     }
   }
   F.asked = [];
+  F.forms = [];
 
+  function made(id, platform, entry, name, members) {
+    F.put("states", id, { entity_id: id, state: "off", attributes: { friendly_name: name, entity_id: members } });
+    F.put("entities", id, { entity_id: id, platform, config_entry_id: entry, device_id: null, area_id: null });
+  }
+  function gone(id) { F.put("entities", id, null); F.put("states", id, null); }
+
+  // The forms of Home Assistant's light groups: a new one starts with a menu, and one that is there opens its form at once
   function form(method, path, data) {
-    const at = path.replace(/^config\/config_entries\//, "").split("/"), options = at[0] === "options", id = at[options ? 2 : 1];
+    const [first, ...more] = path.replace(/^config\/config_entries\//, "").split("/"), id = more.at(-1);
+    const group = (entry) => Object.values(F.world.entities).find((e) => e.config_entry_id === entry)?.entity_id;
+    if (first === "entry") { gone(group(id)); return Promise.resolve({ require_restart: false }); }
     if (method === "DELETE") { delete F.flows[id]; return Promise.resolve({}); }
-    if (!id) {
-      F.flows[F.nextId] = { handler: data.handler };
-      return Promise.resolve({ type: "menu", flow_id: String(F.nextId++) });
+    if (data.handler) {
+      const flow_id = String(F.nextId++), edited = first === "options" && group(data.handler);
+      F.flows[flow_id] = { edited };
+      if (!edited) return Promise.resolve({ type: "menu", flow_id });
+      const now = { entities: F.world.states[edited].attributes.entity_id, hide_members: false, all: true };
+      return Promise.resolve(copy({ type: "form", flow_id, data_schema: Object.entries(now).map(([name, value]) => ({ name, required: true, description: { suggested_value: value } })) }));
     }
     const flow = F.flows[id];
     if (!flow || F.faults.form) return Promise.reject({ error: "Response error: 400", body: { message: F.faults.form || "Invalid flow specified" } });
-    if (data.next_step_id) { flow.step = data.next_step_id; return Promise.resolve({ type: "form", flow_id: id }); }
+    if (data.next_step_id) return Promise.resolve({ type: "form", flow_id: id });
     delete F.flows[id];
-    const members = data.entities || data.entity_id, entity_id = `${options ? "switch" : "light"}.made_${id}`;
-    F.put("states", entity_id, { entity_id, state: "off", attributes: { friendly_name: data.name, entity_id: members } });
-    F.put("entities", entity_id, { entity_id, platform: options ? "switcher_home_trial" : "group", config_entry_id: `entry_${id}`, device_id: null, area_id: null });
-    return Promise.resolve({ type: "create_entry", result: options ? true : { entry_id: `entry_${id}` } });
+    F.forms.push(data);
+    if (flow.edited) {
+      attribute(flow.edited, "entity_id", data.entities);
+      if (!data.hide_members) for (const light of data.entities) F.put("entities", light, { hidden: false });   // as Home Assistant does
+      return Promise.resolve({ type: "create_entry", result: true });
+    }
+    made(`light.made_${id}`, "group", `entry_${id}`, data.name, data.entities);
+    return Promise.resolve({ type: "create_entry", result: { entry_id: `entry_${id}` } });
   }
   return F;
 })();

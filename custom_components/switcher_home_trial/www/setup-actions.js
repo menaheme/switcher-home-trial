@@ -37,37 +37,70 @@ export async function roomNamed(hass, name) {
   return room.area_id;
 }
 
-// Goes through one of Home Assistant's own forms: choose from its menu, then fill in the form
-async function fill(hass, path, handler, choice, answers) {
+// Goes through one of Home Assistant's own forms. `answers` gets the form and returns what to fill in; `choice` is what to
+// choose from the menu that comes first, where there is one.
+async function fill(hass, path, handler, answers, choice) {
   const step = (type, reply) => {
     if (reply.type !== type) throw new Error(Object.values(reply.errors || {})[0] || reply.reason || reply.type);
     return reply;
   };
-  const { flow_id } = step("menu", await hass.callApi("POST", path, { handler }));
+  let form = step(choice ? "menu" : "form", await hass.callApi("POST", path, { handler }));
+  const { flow_id } = form;
   try {
-    step("form", await hass.callApi("POST", `${path}/${flow_id}`, { next_step_id: choice }));
-    return step("create_entry", await hass.callApi("POST", `${path}/${flow_id}`, answers)).result;
+    if (choice) form = step("form", await hass.callApi("POST", `${path}/${flow_id}`, { next_step_id: choice }));
+    return step("create_entry", await hass.callApi("POST", `${path}/${flow_id}`, answers(form))).result;
   } catch (e) {
     await hass.callApi("DELETE", `${path}/${flow_id}`).catch(() => {});   // or it stays open
     throw e;
   }
 }
 
-// Returns whether the group was also put in the room
-export async function createLightGroup(hass, name, lights, area) {
-  const { entry_id } = await fill(hass, FLOW, "group", "light", { name, entities: lights, hide_members: false, all: false });
-  for (let i = 0; i < 20; i++) {   // its entity is there a moment later
-    const list = await hass.callWS({ type: "config/entity_registry/list" });
-    const entity = list.find((e) => e.config_entry_id === entry_id);
-    if (entity) {
-      return hass.callWS({ type: "config/entity_registry/update", entity_id: entity.entity_id, area_id: area }).then(() => true, () => false);
-    }
-    await wait(250);
-  }
-  return false;
+// A group of lights is a helper of Home Assistant. One of ACs is this integration's (setup_page.py).
+const entities = (hass) => hass.callWS({ type: "config/entity_registry/list" });
+const acGroup = (hass, what) => hass.callWS({ type: `${PRODUCT}/setup/group`, ...what });
+
+async function helperOf(hass, id) {
+  const entry = (await entities(hass)).find((e) => e.entity_id === id)?.config_entry_id;
+  if (!entry) throw new Error(`${id} isn't a helper`);   // made in configuration files, and can only be changed there
+  return entry;
 }
 
-export async function createAcGroup(hass, name, acs) {
-  const [entry] = await hass.callWS({ type: "config_entries/get", domain: PRODUCT });
-  await fill(hass, OPTIONS, entry.entry_id, "group", { name, entity_id: acs });
+// Returns the new group's entity, or null when it isn't there yet
+export async function createGroup(hass, kind, name, members) {
+  if (kind === "ac") return (await acGroup(hass, { name, entity_id: members })).entity_id;
+  const { entry_id } = await fill(hass, FLOW, "group", () => ({ name, entities: members, hide_members: false, all: false }), "light");
+  for (let i = 0; i < 20; i++) {
+    const entity = (await entities(hass)).find((e) => e.config_entry_id === entry_id);
+    if (entity) return entity.entity_id;
+    await wait(250);
+  }
+  return null;
+}
+
+export const putInRoom = (hass, id, area) => hass.callWS({ type: "config/entity_registry/update", entity_id: id, area_id: area });
+
+// `group`: as in discover.js
+export async function setMembers(hass, group, members) {
+  if (group.kind === "ac_group") return acGroup(hass, { group: group.id, entity_id: members });
+  const hidden = (id) => hass.entities[id]?.hidden;
+  let now;
+  await fill(hass, OPTIONS, await helperOf(hass, group.id), (form) => {   // its other settings stay
+    now = Object.fromEntries(form.data_schema.map((f) => [f.name, f.description?.suggested_value ?? f.default]));
+    return { ...now, entities: members };
+  });
+  // Saving that form shows all its lights, unless the group hides them: then one that was taken out would stay hidden
+  const wrong = now.hide_members ? group.members.filter((id) => !members.includes(id)) : members;
+  for (const id of wrong.filter(hidden)) await hide(hass, id, !now.hide_members);
+}
+
+export async function removeGroup(hass, group) {
+  if (group.kind === "ac_group") return acGroup(hass, { group: group.id, entity_id: [] });
+  return hass.callApi("DELETE", `config/config_entries/entry/${await helperOf(hass, group.id)}`);
+}
+
+// How many schedules switch it
+export async function schedulesOf(hass, id) {
+  if (!hass.config.components.includes("scheduler")) return 0;
+  const uses = (s) => (s.timeslots || []).some((slot) => slot.actions.some((a) => [a.entity_id].flat().includes(id)));
+  return (await hass.callWS({ type: "scheduler" })).filter(uses).length;
 }

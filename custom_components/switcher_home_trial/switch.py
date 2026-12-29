@@ -15,7 +15,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.components.switcher_kis.const import SIGNAL_DEVICE_ADD
 from homeassistant.components.switcher_kis.utils import async_get_breeze_remote
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID, CONF_ENTITY_ID, CONF_NAME, STATE_OFF, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import ATTR_ENTITY_ID, CONF_ENTITY_ID, CONF_ID, CONF_NAME, STATE_OFF, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
@@ -87,12 +87,17 @@ async def async_setup_entry(hass, entry, async_add_entities):
 def _forget_removed_groups(hass, entry, kept):
     registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if entity.unique_id.startswith(_group_id(entry, "")) and entity.unique_id not in kept:
+        if entity.unique_id.startswith(_group_prefix(entry)) and entity.unique_id not in kept:
             registry.async_remove(entity.entity_id)
 
 
-def _group_id(entry, name):
-    return f"{entry.entry_id}-group-{name}"
+def _group_prefix(entry):
+    return f"{entry.entry_id}-group-"
+
+
+def group_id(entry, group):
+    """Its entity's unique ID. A group made before version 0.0.6 has only its name."""
+    return _group_prefix(entry) + group.get(CONF_ID, group[CONF_NAME])
 
 
 def switcher_id(hass, entity_id):
@@ -263,7 +268,7 @@ class AcGroup(SwitchEntity):
         self._acs = entry.runtime_data
         self._members = group[CONF_ENTITY_ID]
         self._attr_name = group[CONF_NAME]
-        self._attr_unique_id = _group_id(entry, group[CONF_NAME])
+        self._attr_unique_id = group_id(entry, group)
         self._attr_extra_state_attributes = {ATTR_ENTITY_ID: self._members}
 
     async def async_added_to_hass(self):

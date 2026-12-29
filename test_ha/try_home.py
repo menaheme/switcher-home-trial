@@ -288,14 +288,32 @@ async def settings(ha, acs):
 
 
 async def groups(ha, acs):
-    menu, members = {"next_step_id": "group"}, [acs.climate[remote] for remote in ("ELEC7001", "FUJI7001", "ELEC7022")]
-    step = await ha.options(menu, {"name": "Upstairs", "entity_id": [*members, acs.climate["KEREN"]]})
-    check("a group doesn't take an AC that can't be controlled", step.get("http_error"), 400)
-    step = await ha.options(menu, {"name": "Upstairs", "entity_id": members})
-    check("the group is saved", step.get("type"), "create_entry")
-    await asyncio.sleep(3)
+    async def save(**group):
+        return await ha.ws(type=f"{SETUP}/group", **group)
+
+    async def shown(entity_id):
+        attributes = (await ha.state(entity_id)).get("attributes", {})
+        return attributes.get("friendly_name"), attributes.get("entity_id")
+
+    members = [acs.climate[remote] for remote in ("ELEC7001", "FUJI7001", "ELEC7022")]
+    for what, entity_id, error in (("an AC that can't be controlled", [*members, acs.climate["KEREN"]], "can be controlled"),
+                                   ("a light", [await light_of(ha, LAMP)], "can be controlled"), ("nothing", [], "needs a name and an AC")):
+        text = (await save(name="Upstairs", entity_id=entity_id)).get("error")
+        check(f"no group of {what}", bool(text and error in text) or text, True)
+    group = (await save(name="Upstairs", entity_id=members[:2])).get("entity_id")
+    check("the group is there as soon as it's answered", await shown(group), ("Upstairs", members[:2]))
+    check("other ACs are put in it, and it's the same entity", await save(group=group, entity_id=members), {"entity_id": group})
+    check("it holds them", await shown(group), ("Upstairs", members))
+    second = (await save(name="Upstairs", entity_id=members[:1])).get("entity_id")
+    check("another group may have the same name", (second not in (None, group), await shown(second)), (True, ("Upstairs", members[:1])))
+    await ha.ws(type="config/entity_registry/update", entity_id=group, name="Top floor")
+    check("the second is removed", await save(group=second, entity_id=[]), {"entity_id": None})
+    left = {e["entity_id"] for e in await ha.ws(type="config/entity_registry/list")}
+    check("with its entity, and the first stays", (second in left, group in left), (False, True))
+    check("under its new name", await shown(group), ("Top floor", members))
+    text = (await save(group=acs.switch["ELEC7001"], entity_id=members)).get("error")
+    check("an AC isn't a group", bool(text and "isn't an AC group" in text) or text, True)
     await until("the AC switches after a reload", acs.find, 30)
-    group = next(s["entity_id"] for s in await ha.http("/api/states") if s["attributes"].get("entity_id") == members)
     await acs.codes("the group: each its own settings", "switch.turn_on", group, {"ELEC7001": "ar26_f1", "FUJI7001": "ar24_f0", "ELEC7022": "ar24_f0"})
     await acs.codes("the group with settings", f"{PRODUCT}.turn_on_with", group, {"ELEC7001": "ah21_f3", "FUJI7001": "ah21_f3", "ELEC7022": "ah21_f3"},
                     mode="heat", temperature=21, fan="high")
@@ -489,6 +507,28 @@ async def rooms_and_names(ha):
     check("it is put in the room", answer["entity_entry"]["area_id"], room["area_id"])
     check("it holds the lights", (await ha.state(entity["entity_id"]))["attributes"]["entity_id"], lights)
 
+    # Other lights in it: its form opens at once, with what it is set to
+    async def hidden(entity_id):
+        return next(e["hidden_by"] for e in await ha.ws(type="config/entity_registry/list") if e["entity_id"] == entity_id)
+
+    async def holds(members):
+        return (await ha.state(entity["entity_id"])).get("attributes", {}).get("entity_id") == members
+
+    await ha.ws(type="config/entity_registry/update", entity_id=lights[0], hidden_by="user")
+    options = "/api/config/config_entries/options/flow"
+    form = await ha.http(options, {"handler": entity["config_entry_id"]})
+    now = {f["name"]: f.get("description", {}).get("suggested_value", f.get("default")) for f in form["data_schema"]}
+    check("the group's form shows what it is set to", now, {"entities": lights, "hide_members": False, "all": False})
+    members = [lights[0], await light_of(ha, "fa0005")]
+    form = await ha.http(f"{options}/{form['flow_id']}", {**now, "entities": members})
+    check("the change is saved", form.get("type"), "create_entry")
+    check("the same entity holds the other lights", bool(await until("the group's change", lambda: holds(members), 10)))
+    check("saving it shows a hidden light, so the page hides it again", await hidden(lights[0]), None)
+    await ha.ws(type="config/entity_registry/update", entity_id=entity["entity_id"], name="Other lights")
+    check("it is renamed", (await ha.state(entity["entity_id"]))["attributes"]["friendly_name"], "Other lights")
+    check("and removed", await ha.http(f"/api/config/config_entries/entry/{entity['config_entry_id']}", method="DELETE"), {"require_restart": False})
+    check("with its entity", await group(), None)
+
 
 async def not_for_others(ha):
     """Someone who isn't an administrator gets none of the setup page's commands."""
@@ -500,7 +540,7 @@ async def not_for_others(ha):
     guest = HomeAssistant(ha.session)
     guest.token = (await guest.http("/auth/token", {"client_id": client, "grant_type": "authorization_code", "code": step["result"]}, form=True))["access_token"]
     check("the guest is let in", (await guest.ws(type="auth/current_user")).get("is_admin"), False)
-    for command, data in (("get", {}), ("save", {"devices": []}), ("flash", {"entity_id": await light_of(ha, LAMP)})):
+    for command, data in (("get", {}), ("save", {"devices": []}), ("flash", {"entity_id": await light_of(ha, LAMP)}), ("group", {"entity_id": []})):
         check(f"but not to {command}", (await guest.ws(type=f"{SETUP}/{command}", **data)).get("error"), "Unauthorized")
 
 

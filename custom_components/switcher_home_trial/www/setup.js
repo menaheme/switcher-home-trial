@@ -5,7 +5,7 @@
 import { PRODUCT, SWITCHER, areaOf, nameOf } from "./discover.js";
 import { GONE, HomeCard, STYLE, el, pick } from "./page.js";
 import { sameName, suggestRoom } from "./rooms.js";
-import { createAcGroup, createLightGroup, hide, ownerOf, roomNamed, update } from "./setup-actions.js";
+import { createGroup, hide, ownerOf, putInRoom, removeGroup, roomNamed, schedulesOf, setMembers, update } from "./setup-actions.js";
 
 const STEPS = ["check", "devices", "names", "acs", "groups"];
 const KINDS = ["light", "ac", "boiler", "plug", "cover"];
@@ -52,9 +52,16 @@ const TEXT = {
     result: { on: ["נדלק", "לא נדלק"], temperature: ["שינה טמפרטורה", "לא שינה טמפרטורה"], off: ["כבה", "לא כבה"] },
     rest: "מנוחה של דקה לפני הדלקה חוזרת…", acOk: "המזגן עובד", acBad: "המזגן לא עשה את מה שנשלח אליו. בדקו שיש קו ראייה בין ה-Switcher למזגן, ושהשלט שנבחר באפליקציה מתאים.",
     recheck: "בדיקה מחדש", modes: { cool: "קירור", heat: "חימום", dry: "ייבוש", fan: "מאוורר", auto: "אוטומטי" },
-    groupHelp: "קבוצה מדליקה ומכבה כמה מכשירים יחד.", roomLights: (r) => `אורות ${r}`, allAcs: "כל המזגנים", create: "יצירה", creating: "יוצר…", skip: "לא צריך",
-    skipped: "הצעות שדחיתם", suggestAgain: "להציע שוב", existing: "הקבוצות בבית", noGroups: "אין הצעות.", unplaced: "הקבוצה נוצרה, אבל לא שויכה לחדר.",
-    outside: (names) => `לא בקבוצה: ${names}`, helpers: "לעריכת קבוצות", finished: "ההגדרה הושלמה. חזרו לכאן כדי להוסיף מכשיר או חדר.", left: (steps) => `עוד לא הושלם: ${steps}`,
+    groupHelp: "קבוצה מדליקה ומכבה כמה מכשירים יחד. תזמון של קבוצה מפעיל את מה שנמצא בה באותו זמן.", roomLights: (r) => `אורות ${r}`, allAcs: "כל המזגנים", create: "יצירה", creating: "יוצר…", skip: "לא צריך",
+    skipped: "הצעות שדחיתם", suggestAgain: "להציע שוב", existing: "הקבוצות בבית", suggestions: "הצעות", change: "שינוי לפני יצירה", unplaced: "הקבוצה נוצרה, אבל לא שויכה לחדר.",
+    newGroup: "קבוצה חדשה", editGroup: "עריכת הקבוצה", edit: "עריכה", members: "מה יש בקבוצה", others: "אחרים", needed: "צריך שם, ולפחות מכשיר אחד.",
+    groupKind: "סוג", oneKind: "בקבוצה יש רק מנורות, או רק מזגנים.", failedAcs: "מזגן שלא עבר את הבדיקה לא מופיע כאן.",
+    saveGroup: "שמירה", cancel: "ביטול", remove: "מחיקת הקבוצה", removeAsk: "למחוק את הקבוצה? המכשירים עצמם נשארים.", removeYes: "כן, למחוק", removing: "מוחק…",
+    used: (n) => (n === 1 ? "תזמון אחד מפעיל את הקבוצה הזו, והוא לא יפעיל כלום אחרי המחיקה." : `${n} תזמונים מפעילים את הקבוצה הזו, והם לא יפעילו כלום אחרי המחיקה.`),
+    usedUnknown: "לא ניתן לבדוק אם יש תזמונים שמפעילים אותה.",
+    misfits: "קבוצות שלא תואמות את החדר", add: (names) => `להוסיף: ${names}`, takeOut: (names) => `להוציא: ${names}`,
+    fit: (n) => (n === 1 ? "עדכון הקבוצה" : `עדכון ${n} קבוצות`), moved: "יש קבוצות שלא תואמות את החדרים.", toGroups: "לקבוצות", emptied: "אף אחת מהמנורות בקבוצה לא נמצאת בחדר הזה.",
+    finished: "ההגדרה הושלמה. חזרו לכאן כדי להוסיף מכשיר או חדר.", left: (steps) => `עוד לא הושלם: ${steps}`,
   },
   en: {
     title: "Home setup", menu: "Menu", steps: "Steps", next: "Next", back: "Back", loading: "Loading…", retry: "Try again", done: "done",
@@ -93,9 +100,16 @@ const TEXT = {
     result: { on: ["Turned on", "Didn't turn on"], temperature: ["Changed temperature", "Didn't change temperature"], off: ["Turned off", "Didn't turn off"] },
     rest: "One minute of rest before it goes on again…", acOk: "This AC works", acBad: "The AC didn't do what was sent. Check that its Switcher can see it, and that the right remote is chosen in the Switcher app.",
     recheck: "Check again", modes: { cool: "cooling", heat: "heating", dry: "drying", fan: "fan", auto: "automatic" },
-    groupHelp: "A group turns several devices on and off together.", roomLights: (r) => `${r} lights`, allAcs: "All ACs", create: "Create", creating: "Creating…", skip: "Not needed",
-    skipped: "Suggestions you declined", suggestAgain: "Suggest again", existing: "This home's groups", noGroups: "No suggestions.", unplaced: "The group was created, but not put in the room.",
-    outside: (names) => `Not in the group: ${names}`, helpers: "Edit groups", finished: "Setup is finished. Come back here to add a device or a room.", left: (steps) => `Not finished yet: ${steps}`,
+    groupHelp: "A group turns several devices on and off together. Its schedules switch whatever is in it at the time.", roomLights: (r) => `${r} lights`, allAcs: "All ACs", create: "Create", creating: "Creating…", skip: "Not needed",
+    skipped: "Suggestions you declined", suggestAgain: "Suggest again", existing: "This home's groups", suggestions: "Suggestions", change: "Change first", unplaced: "The group was created, but not put in the room.",
+    newGroup: "New group", editGroup: "Edit the group", edit: "Edit", members: "What's in the group", others: "Others", needed: "It needs a name and at least one device.",
+    groupKind: "Kind", oneKind: "A group holds only lights, or only ACs.", failedAcs: "An AC that didn't pass its check isn't listed here.",
+    saveGroup: "Save", cancel: "Cancel", remove: "Remove the group", removeAsk: "Remove this group? The devices themselves stay.", removeYes: "Yes, remove it", removing: "Removing…",
+    used: (n) => (n === 1 ? "1 schedule switches this group, and will switch nothing once it's removed." : `${n} schedules switch this group, and will switch nothing once it's removed.`),
+    usedUnknown: "Couldn't check whether schedules switch it.",
+    misfits: "Groups that don't match their room", add: (names) => `Add: ${names}`, takeOut: (names) => `Take out: ${names}`,
+    fit: (n) => (n === 1 ? "Update the group" : `Update ${n} groups`), moved: "Some groups don't match the rooms.", toGroups: "To the groups", emptied: "None of this group's lights are in this room.",
+    finished: "Setup is finished. Come back here to add a device or a room.", left: (steps) => `Not finished yet: ${steps}`,
   },
 };
 
@@ -129,6 +143,8 @@ const LOOK = `${STYLE}
   .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
   label { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--secondary-text-color); }
   label + label { margin-top: 8px; }
+  label.tick { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-size: 15px; color: inherit; cursor: pointer; }
+  .tick input { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
   .bad { color: var(--error-color, #b42318); }
   .good { color: var(--success-color, #1b7a3d); }
   .save { position: sticky; bottom: 0; padding: 8px 0; background: var(--primary-background-color); }
@@ -137,7 +153,8 @@ const LOOK = `${STYLE}
   .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }`;
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const NEW = "new:", OTHER = "other";
+const NEW = "new:", OTHER = "other", FIT = "fit:";
+const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
 class SetupPage extends HomeCard {
   static style = LOOK;
@@ -145,6 +162,7 @@ class SetupPage extends HomeCard {
   working = new Set();    // what waits for an answer from Home Assistant
   sent = new Map();       // AC -> the step that was sent, until someone says what it did
   offAt = new Map();      // AC -> when it was turned off here
+  form = null;            // the group that is being made or edited: { was?, kind, name, room, members, asking? }
 
   set narrow(narrow) { this._narrow = narrow; if (this._hass) this.draw(); }
 
@@ -264,7 +282,7 @@ class SetupPage extends HomeCard {
     if (!this.items.length) return false;
     if (step === "names") return this.named().every((i) => ownerOf(this._hass, i.id).area) && !this.changes().length;
     if (step === "acs") return this.acs.every((ac) => this.acLook(ac).done);
-    return !this.suggestions().some((s) => !s.skipped);
+    return !this.suggestions().some((s) => !s.skipped) && !this.misfits().length;
   }
 
   go(step) {
@@ -403,27 +421,109 @@ class SetupPage extends HomeCard {
 
   suggestions() {
     const found = this.home.rooms.filter((r) => r.id && !r.items.some((i) => i.kind === "light_group")).map((r) => (
-      { key: `lights:${r.id}`, area: r.id, name: this.t.roomLights(r.name), members: r.items.filter((i) => i.kind === "light") }));
+      { key: `lights:${r.id}`, kind: "light", room: r.id, name: this.t.roomLights(r.name), members: this.lightsIn(r.id) }));
     if (!this.items.some((i) => i.kind === "ac_group")) {
-      found.push({ key: "acs", name: this.t.allAcs, members: this.acs.filter((ac) => this.acLook(ac).usable) });
+      found.push({ key: "acs", kind: "ac", room: "", name: this.t.allAcs, members: this.acs.filter((ac) => this.acLook(ac).usable).map((ac) => ac.id) });
     }
     return found.filter((s) => s.members.length > 1).map((s) => ({ ...s, skipped: this.known.skipped.includes(s.key) }));
   }
 
-  create(key) {
-    const s = this.suggestions().find((x) => x.key === key);
-    const name = this.drafts.get(key)?.name?.trim() || s.name, members = s.members.map((m) => m.id);
-    return this.run(key, async () => {
-      const placed = s.area ? await createLightGroup(this._hass, name, members, s.area) : await createAcGroup(this._hass, name, members);
-      this.drafts.delete(key);
-      if (placed === false) this.problems.set("groups", this.t.unplaced);
-      else await this.until(() => !this.suggestions().some((x) => x.key === key));
+  groups() { return this.items.filter((i) => i.members); }
+
+  lightsIn(room) { return this.items.filter((i) => i.kind === "light" && i.area === room).map((i) => i.id); }
+
+  strays(members, room) { return members.filter((id) => this.items.some((i) => i.id === id && i.kind === "light" && i.area !== room)); }
+
+  // A room's group whose lights aren't the room's: one was moved, or added. A group that someone chose the lights of isn't
+  // meant to be the whole room, so it is declined from the start (`write`)
+  misfits() {
+    return this.home.rooms.filter((r) => r.id).flatMap((r) => {
+      const groups = r.items.filter((i) => i.kind === "light_group" && !this.known.skipped.includes(FIT + i.id));
+      const add = this.lightsIn(r.id).filter((id) => !groups.some((g) => g.members.includes(id)));
+      return groups.map((group) => ({ group, add, out: this.strays(group.members, r.id) }));
+    }).filter(({ group, add, out }) => (add.length || out.length) && group.members.length + add.length > out.length);
+  }
+
+  fit() {
+    return this.run("fit", async () => {
+      const hass = this._hass;   // as it is before the first change: saving a group shows its hidden lights for a moment
+      for (const { group, add, out } of this.misfits()) await setMembers(hass, group, [...group.members.filter((id) => !out.includes(id)), ...add]);
+      await this.until(() => !this.misfits().length);
+      this.say(this.t.saved);
     });
   }
 
-  skip(key, yes) {
+  create(key) {
+    const s = this.suggestions().find((x) => x.key === key);
+    return this.run(key, () => this.write(s));
+  }
+
+  async write({ was, kind, name, room, members }) {
+    let id = was?.id, placed = true;
+    if (!was) {
+      id = await createGroup(this._hass, kind, name, members);
+      if (room) placed = !!id && await putInRoom(this._hass, id, room).then(() => true, () => false);
+    } else {
+      const change = {};
+      if (!same(was.members, members)) await setMembers(this._hass, was, members);
+      if (name !== was.name) change.name = name;
+      if (room !== this.roomOfGroup(was)) change.area = room || null;
+      if (Object.keys(change).length) await update(this._hass, id, change);
+    }
+    if (!placed) this.problems.set("groups", this.t.unplaced);
+    else await this.until(() => this.groups().some((g) => g.id === id && same(g.members, members) && this.roomOfGroup(g) === room));
+    const partial = placed && kind === "light" && !!room && (this.strays(members, room).length > 0 || this.lightsIn(room).some((i) => !members.includes(i)));
+    if (partial !== this.known.skipped.includes(FIT + id)) await this.decline(FIT + id, partial).catch(() => {});   // the group itself is saved
+  }
+
+  roomOfGroup({ area }) { return this._hass.areas[area] ? area : ""; }
+
+  open(form) {
+    this.form = form;
+    this.problems.delete("form");
+    this.draw();
+    this.shadowRoot.querySelector("h2.step").focus({ preventScroll: true });
+    this.scrollIntoView({ block: "start" });
+  }
+
+  close() {
+    const id = this.form.was ? `edit-${this.form.was.id}` : "new-group";
+    this.form = null;
+    this.draw();
+    this.shadowRoot.querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus();
+  }
+
+  saveGroup() {
+    return this.run("form", async () => {
+      await this.write({ ...this.form, name: this.form.name.trim() });
+      this.close();
+      this.say(this.t.saved);
+    });
+  }
+
+  askRemove() {
+    const form = this.form;
+    return this.run("form", async () => { form.asking = { schedules: await schedulesOf(this._hass, form.was.id).catch(() => null) }; });
+  }
+
+  removeIt() {
+    const { was } = this.form;
+    return this.run("form", async () => {
+      await removeGroup(this._hass, was);
+      await this.until(() => !this.groups().some((g) => g.id === was.id));
+      if (this.known.skipped.includes(FIT + was.id)) await this.decline(FIT + was.id, false).catch(() => {});
+      this.close();
+      this.say(this.t.saved);
+    });
+  }
+
+  decline(key, yes) {
     const others = this.known.skipped.filter((k) => k !== key);
-    return this.run(key, () => this.save({ skipped: yes ? [...others, key] : others }));
+    return this.save({ skipped: yes ? [...others, key] : others });
+  }
+
+  skip(key, yes) {
+    return this.run(key, () => this.decline(key, yes));
   }
 
   // --- drawing ---
@@ -578,6 +678,7 @@ class SetupPage extends HomeCard {
     const n = this.changes().length, saving = this.working.has("names");
     const save = el("div", { className: "save" }, this.button("save", saving ? t.saving : n ? t.save(n) : t.noChanges, () => this.saveNames(), { main: true, disabled: !n && !saving, busy: saving }));
     save.dataset.part = "save";
+    if (this.misfits().length) parts.push(el("div", { className: "line" }, el("p", { textContent: t.moved }), this.button("to-groups", t.toGroups, () => this.go("groups"))));
     return [el("p", { className: "soft", textContent: t.namesHelp }), ...parts, ...this.problem("names"), save];
   }
 
@@ -663,27 +764,41 @@ class SetupPage extends HomeCard {
   }
 
   groupsStep() {
+    if (this.form) return this.groupForm();
     const t = this.t, all = this.suggestions(), open = all.filter((s) => !s.skipped), skipped = all.filter((s) => s.skipped);
-    const names = (items) => items.map((i) => i.name).join(", ");
-    const parts = [el("p", { className: "soft", textContent: t.groupHelp }), ...this.problem("groups")];
-    parts.push(open.length ? this.section(null, open.map((s) => this.row(s.key,
-      el("label", {}, t.name, this.input(`group-${s.key}`, s.name, this.drafts.get(s.key)?.name, (value) => this.draft(s.key, { name: value }))),
-      el("p", { className: "soft", textContent: names(s.members) }), ...this.problem(s.key), el("div", { className: "line" },
-        this.button(`create-${s.key}`, this.working.has(s.key) ? t.creating : t.create, () => this.create(s.key), { main: true, busy: this.working.has(s.key) }),
-        this.button(`skip-${s.key}`, t.skip, () => this.skip(s.key, true)))))) : el("p", { textContent: t.noGroups }));
-    if (skipped.length) {
-      parts.push(this.section(t.skipped, skipped.map((s) => this.row(s.key, el("div", { className: "line" }, el("span", { className: "name", textContent: s.name }),
-        this.button(`suggest-${s.key}`, t.suggestAgain, () => this.skip(s.key, false))), ...this.problem(s.key)))));
+    const names = (ids) => ids.map((id) => nameOf(this._hass, id)).join(", ");
+    const soft = (text) => el("p", { className: "soft", textContent: text });
+    const title = (name, ...more) => el("div", { className: "line" }, el("span", { className: "name", textContent: name }), ...more);
+    const parts = [soft(t.groupHelp), ...this.problem("groups")];
+    if (this.items.some((i) => ["light", "ac"].includes(i.kind))) {
+      const add = this.button("new-group", `+ ${t.newGroup}`, () => this.open({
+        kind: this.items.some((i) => i.kind === "light") ? "light" : "ac", name: "", room: "", members: [] }));
+      add.classList.add("wide");
+      parts.push(add);
     }
-    const groups = this.items.filter((i) => i.members);
+    const misfits = this.misfits(), fitting = this.working.has("fit");
+    if (misfits.length) {
+      parts.push(this.section(t.misfits, [...misfits.map(({ group: g, add, out }) => this.row(FIT + g.id,
+        title(g.name, this.button(`skip-${FIT}${g.id}`, t.skip, () => this.skip(FIT + g.id, true))),
+        ...(add.length ? [soft(t.add(names(add)))] : []), ...(out.length ? [soft(t.takeOut(names(out)))] : []), ...this.problem(FIT + g.id))),
+      this.row("fit", ...this.problem("fit"), el("div", {}, this.button("fit", fitting ? t.saving : t.fit(misfits.length), () => this.fit(), { main: true, busy: fitting })))]));
+    }
+    if (open.length) {
+      parts.push(this.section(t.suggestions, open.map((s) => this.row(s.key, title(s.name), soft(names(s.members)), ...this.problem(s.key), el("div", { className: "line" },
+        this.button(`create-${s.key}`, this.working.has(s.key) ? t.creating : t.create, () => this.create(s.key), { main: true, busy: this.working.has(s.key) }),
+        this.button(`change-${s.key}`, t.change, () => this.open({ ...s, members: [...s.members] })),
+        this.button(`skip-${s.key}`, t.skip, () => this.skip(s.key, true)))))));
+    }
+    if (skipped.length) {
+      parts.push(this.section(t.skipped, skipped.map((s) => this.row(s.key,
+        title(s.name, this.button(`suggest-${s.key}`, t.suggestAgain, () => this.skip(s.key, false))), ...this.problem(s.key)))));
+    }
+    const groups = this.groups();
     if (groups.length) {
       parts.push(this.section(t.existing, groups.map((g) => {
-        const row = this.row(g.id, el("div", { className: "line" }, el("span", { className: "name", textContent: g.name }),
-          el("span", { className: "state", textContent: String(g.members.length) })));
-        const room = g.kind === "light_group" && this.home.rooms.find((r) => r.id && r.id === g.area);
-        const within = room ? room.items.filter((i) => i.kind === "light_group").flatMap((i) => i.members) : [];
-        const outside = room ? room.items.filter((i) => i.kind === "light" && !within.includes(i.id)) : [];
-        if (outside.length) row.append(el("p", { textContent: t.outside(names(outside)) }), el("div", {}, this.link("/config/helpers", t.helpers)));
+        const room = this.roomOfGroup(g), row = this.row(g.id, title(g.name, this.button(`edit-${g.id}`, t.edit, () => this.edit(g))),
+          soft([room && this._hass.areas[room].name, names(g.members)].filter(Boolean).join(" · ")));
+        if (g.kind === "light_group" && room && this.strays(g.members, room).length === g.members.length) row.append(el("p", { textContent: t.emptied }));
         return row;
       })));
     }
@@ -691,6 +806,57 @@ class SetupPage extends HomeCard {
     if (left.length) parts.push(el("p", { textContent: t.left(left.map((s) => t.short[s]).join(", ")) }));
     else if (this.isDone("groups")) parts.push(el("p", { className: "good", textContent: `✓ ${t.finished}` }));
     return parts;
+  }
+
+  edit(g) { this.open({ was: g, kind: g.kind === "ac_group" ? "ac" : "light", name: g.name, room: this.roomOfGroup(g), members: [...g.members] }); }
+
+  choice(id, label, options, value, onChange) {
+    const select = el("select", {}, ...options.map(([v, text]) => el("option", { value: v, textContent: text, defaultSelected: v === value })));
+    select.dataset.id = id;
+    select.addEventListener("change", () => { onChange(select.value); this.draw(); });
+    return el("label", {}, label, select);
+  }
+
+  groupForm() {
+    const t = this.t, form = this.form, busy = this.working.has("form"), soft = (text) => el("p", { className: "soft", textContent: text });
+    if (form.asking) {
+      const n = form.asking.schedules;
+      return [this.section(form.was.name, [this.row("form", el("p", { textContent: t.removeAsk }),
+        ...(n === 0 ? [] : [el("p", { className: "bad", textContent: n === null ? t.usedUnknown : t.used(n) })]), ...this.problem("form"),
+        el("div", { className: "line" }, this.button("remove-yes", busy ? t.removing : t.removeYes, () => this.removeIt(), { busy }),
+          this.button("remove-no", t.cancel, () => { form.asking = null; this.draw(); }, { disabled: busy })))])];
+    }
+    const both = ["light", "ac"].every((kind) => this.items.some((i) => i.kind === kind));
+    const fields = this.row("form", el("label", {}, t.name, this.input("group-name", form.was?.name || "", form.name, (value) => { form.name = value; })));
+    if (!form.was && both) {
+      fields.append(this.choice("group-kind", t.groupKind, [["light", t.kinds.light], ["ac", t.kinds.ac]], form.kind, (kind) => Object.assign(form, { kind, members: [] })), soft(t.oneKind));
+    }
+    fields.append(this.choice("group-room", t.room, [["", t.none], ...Object.values(this._hass.areas).map((a) => [a.area_id, a.name])], form.room, (room) => { form.room = room; }));
+
+    const offered = (i) => i.kind === form.kind && (i.kind === "light" || form.members.includes(i.id) || this.acLook(i).usable);
+    const tick = (id) => {
+      const box = el("input", { type: "checkbox", defaultChecked: form.members.includes(id) });
+      box.dataset.id = `in-${id}`;
+      box.addEventListener("change", () => {
+        form.members = box.checked ? [...form.members, id] : form.members.filter((x) => x !== id);
+        this.draw();
+      });
+      return el("label", { className: "tick" }, box, nameOf(this._hass, id));
+    };
+    const lists = this.home.rooms.map((r) => [r.id || "none", r.name || t.noRoom, r.items.filter(offered).map((i) => i.id)]);
+    const listed = lists.flatMap(([, , ids]) => ids);
+    // What is or was in the group and isn't on this page: another brand's light, or a hidden one
+    lists.push(["others", t.others, [...new Set([...(form.was?.members || []), ...form.members])].filter((id) => !listed.includes(id))]);
+    const members = lists.filter(([, , ids]) => ids.length).map(([id, name, ids]) => this.row(`in-${id}`, soft(name), el("div", {}, ...ids.map(tick))));
+
+    const ready = form.name.trim() && form.members.length > 0;
+    const save = el("div", { className: "save" }, ...this.problem("form"), ...(ready ? [] : [soft(t.needed)]), el("div", { className: "line" },
+      this.button("group-save", busy ? t.saving : t.saveGroup, () => this.saveGroup(), { main: true, disabled: !ready && !busy, busy }),
+      this.button("group-cancel", t.cancel, () => this.close(), { disabled: busy }),
+      ...(form.was ? [this.button("group-remove", t.remove, () => this.askRemove(), { disabled: busy })] : [])));
+    save.dataset.part = "group-save";
+    return [this.section(form.was ? t.editGroup : t.newGroup, [fields]), this.section(t.members, members),
+      ...(form.kind === "ac" && this.acs.some((ac) => !offered(ac)) ? [soft(t.failedAcs)] : []), save];
   }
 }
 

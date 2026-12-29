@@ -14,7 +14,7 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - **One choice of cooling or heating** for the whole home, on the devices card. ACs follow it unless they are set to a mode of their own.
 - **Each remote is checked against the Switcher library's codes,** without sending anything. An AC that can't be turned on and off gets no
   switch, and Settings → Repairs says why.
-- **AC groups**, added in the integration's options. Each AC turns on with its own settings. If one can't be reached, the others still
+- **AC groups**, made on the setup page. Each AC turns on with its own settings. If one can't be reached, the others still
   switch and the error names that one.
 - **An action, `switcher_home_trial.turn_on_with`,** turns an AC or a group on with other settings, once.
 - **A boiler that turns itself off:** its switch here always sends the Switcher a time to turn off, 150 minutes unless you set less in the
@@ -26,7 +26,8 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   - names and rooms: it suggests a room from each device's name. "Which lamp is this?" switches a lamp for 10 seconds and
     finds its second wall switch;
   - a check of each AC, with someone standing next to it: on, another temperature, off;
-  - a group for each room's lights, and one for all ACs that work.
+  - groups: it suggests one for each room's lights and one for all ACs that work. You can also make groups of your own, choose what is in
+    each, and rename or remove them. When a light moves to another room, it offers to update both rooms' groups.
 
   It suggests, and changes only what you confirm. Nothing changes in the Switcher app.
 - **Devices card:** lights, ACs, groups and other Switcher devices, sorted by Home Assistant's areas.
@@ -41,6 +42,7 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - The schedule card can't choose the mode or temperature yet: an AC turns on with its own settings.
 - An AC receives infrared codes and doesn't answer, so Home Assistant shows what was sent, not what the AC did.
 - Turning a boiler on again while it is on starts its time anew. Turned on at the wall or in the app, only the Switcher app's own limit applies.
+- A group holds only lights, or only ACs. Boilers, plugs and shutters can't be in one.
 - The setup page doesn't set up schedules yet, and there is no holiday calendar or holiday guard.
 
 ## Try it on a test Home Assistant

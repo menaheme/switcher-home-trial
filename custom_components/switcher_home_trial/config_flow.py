@@ -1,16 +1,17 @@
-"""Adding the integration asks nothing. Its options hold what "on" means for each AC, the AC groups, and when a boiler turns itself off: one
-per visit. Which lights are linked wall switches isn't kept here: they are hidden in Home Assistant's own list of entities.
+"""Adding the integration asks nothing. Its options hold what "on" means for each AC, and when a boiler turns itself off: one per visit.
+AC groups are in them too, but are made on the setup page (setup_page.py). Which lights are linked wall switches isn't kept here: they are
+hidden in Home Assistant's own list of entities.
 """
 
 import probatio
 
 from homeassistant.config_entries import ConfigEntryState, ConfigFlow, OptionsFlowWithReload
-from homeassistant.const import CONF_ENTITY_ID, CONF_NAME
+from homeassistant.const import CONF_ENTITY_ID
 from homeassistant.core import callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, selector
 
 from . import ac_settings
-from .const import BOILER_MINUTES, CONF_ACS, CONF_BOILERS, CONF_GROUPS, DOMAIN, SWITCHER
+from .const import BOILER_MINUTES, CONF_ACS, CONF_BOILERS, DOMAIN, SWITCHER
 
 CONF_AC = "ac"
 CONF_BOILER = "boiler"
@@ -35,7 +36,7 @@ class Options(OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         if self.config_entry.state is not ConfigEntryState.LOADED:
             return self.async_abort(reason="not_loaded")
-        return self.async_show_menu(step_id="init", menu_options=["ac", "group", "boiler", "linked"])
+        return self.async_show_menu(step_id="init", menu_options=["ac", "boiler", "linked"])
 
     async def async_step_ac(self, user_input=None):
         """Which AC. Only those that are found now: what an AC can do is read from its remote."""
@@ -63,21 +64,6 @@ class Options(OptionsFlowWithReload):
             data_schema=probatio.Schema({
                 probatio.Required(field, default=setting[field]): _selector(field, values)
                 for field, values in ac_settings.offered(remote).items()}))
-
-    async def async_step_group(self, user_input=None):
-        """Adds a group, or replaces the one with that name. Without ACs it removes it."""
-        if user_input is None:
-            return self.async_show_form(step_id="group", data_schema=probatio.Schema({
-                probatio.Required(CONF_NAME): selector.TextSelector(),
-                probatio.Optional(CONF_ENTITY_ID, default=[]): selector.EntitySelector(selector.EntitySelectorConfig(
-                    filter=selector.EntityFilterSelectorConfig(integration=SWITCHER, domain="climate"), multiple=True,
-                    exclude_entities=self._unusable())),
-            }))
-        name = user_input[CONF_NAME].strip()
-        groups = [g for g in self.config_entry.options.get(CONF_GROUPS, []) if g[CONF_NAME] != name]
-        if name and user_input[CONF_ENTITY_ID]:
-            groups.append({CONF_NAME: name, CONF_ENTITY_ID: user_input[CONF_ENTITY_ID]})
-        return self.async_create_entry(data={**self.config_entry.options, CONF_GROUPS: groups})
 
     async def async_step_boiler(self, user_input=None):
         """Which boiler. Not asked when there is only one."""
@@ -127,12 +113,6 @@ class Options(OptionsFlowWithReload):
         area = area_id and ar.async_get(self.hass).async_get_area(area_id)
         name = state.name if state else light.entity_id
         return f"{name} · {area.name}" if area else name
-
-    def _unusable(self):
-        """The climate entities of the ACs that can't be controlled. Their unique ID starts with the Switcher device ID."""
-        unusable = self.config_entry.runtime_data.unusable
-        return [e.entity_id for e in er.async_get(self.hass).entities.values()
-                if e.platform == SWITCHER and e.domain == "climate" and e.unique_id.split("-")[0] in unusable]
 
 
 def _one_of(names, multiple=False):

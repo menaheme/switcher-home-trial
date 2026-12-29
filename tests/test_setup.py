@@ -36,9 +36,6 @@ class Setup(browser.PageTest):
         for i in ids:
             self.at(i).click()
 
-    def text(self):
-        return self.page.locator(PAGE).inner_text()
-
     def until(self, code, arg=None):
         self.page.wait_for_function(code, arg=arg)
 
@@ -236,17 +233,141 @@ class Setup(browser.PageTest):
         self.js("() => FakeHA.put('devices', 'spare', { area_id: 'study' })")
         self.tap("skip-lights:study")
         self.tap("suggest-lights:study")
-        self.at("group-lights:study").fill("Desk")
         self.js("() => { FakeHA.faults.form = 'broken'; }")
         self.tap("create-lights:study")
         self.seen("broken")
         self.assertEqual(self.js("() => Object.keys(FakeHA.flows)"), [])   # no form left open
         self.js("() => { FakeHA.faults = {}; }")
-        self.tap("create-lights:study")
+        self.tap("change-lights:study")
+        self.at("group-name").fill("Desk")
+        self.tap("group-save")
+        self.saved()
         self.until("() => !document.querySelector('%s').shadowRoot.querySelector(\"[data-id^='create-']\")" % PAGE)
         groups = [[i["name"], i["area"]] for r in self.js("() => P.discover(FakeHA.hass)")["rooms"] for i in r["items"] if i["kind"] == "light_group"]
         self.assertIn(["Desk", "study"], groups)
         self.seen("Not finished yet: Devices")
+
+    def group(self, name):
+        """[its ID, its room, its members], as the pages find it."""
+        return self.js("""name => { const home = P.discover(FakeHA.hass);
+            return [...home.whole, ...home.rooms.flatMap((r) => r.items)].filter((i) => i.members && i.name === name)
+                .map((i) => [i.id, i.area || null, i.members])[0] || null; }""", name)
+
+    def saved(self):
+        self.at("group-save").wait_for(state="detached")
+
+    def test_a_group_of_ones_own(self):
+        self.show(homes.lights_only("en"), "groups")
+        self.tap("new-group")
+        self.assertEqual(self.at("group-kind").count(), 0)   # there are no ACs
+        self.assertTrue(self.at("group-save").is_disabled())
+        self.at("group-name").press_sequentially("Evening")
+        self.assertTrue(self.at("group-save").is_disabled())   # nothing is in it
+        self.tap("in-light.study_lamp", "in-light.garden_wall", "in-light.spare", "in-light.spare")
+        self.assertEqual(self.at("group-name").input_value(), "Evening")
+        self.shot("setup-new-group-en")
+        self.fits()
+        self.tap("group-save")
+        self.saved()
+        made, room, members = self.group("Evening")
+        self.assertEqual((room, members), (None, ["light.study_lamp", "light.garden_wall"]))
+        self.assertEqual(self.js("tag => document.querySelector(tag).shadowRoot.activeElement.dataset.id", PAGE), "new-group")
+
+        self.tap(f"edit-{made}")
+        self.at("group-name").fill("Night")
+        self.at("group-room").select_option("study")
+        self.tap("in-light.garden_wall", "in-light.spare", "group-save")
+        self.saved()
+        self.assertEqual(self.group("Night"), [made, "study", ["light.study_lamp", "light.spare"]])   # the same entity, so its schedules stay
+        self.assertEqual(self.at("fit").count(), 0)   # it was chosen like this
+
+        self.tap(f"edit-{made}", "in-light.spare", "group-cancel")
+        self.assertEqual(self.group("Night")[2], ["light.study_lamp", "light.spare"])
+
+    def test_a_group_that_is_not_saved_stays_open(self):
+        self.show(homes.lights_only("en"), "groups", before="FakeHA.faults.form = 'broken'")
+        self.tap("new-group")
+        self.at("group-name").fill("Evening")
+        self.tap("in-light.spare", "group-save")
+        self.seen("broken")
+        self.assertEqual((self.at("group-name").input_value(), self.at("in-light.spare").is_checked()), ("Evening", True))
+        self.js("() => { FakeHA.faults = {}; }")
+        self.tap("group-save")
+        self.saved()
+        self.assertEqual(self.group("Evening")[2], ["light.spare"])
+
+    def test_editing_keeps_what_the_page_does_not_show(self):
+        """A hidden second switch stays in the group and stays hidden, and so does another brand's light."""
+        home = homes.lights_only("en")
+        home.states["light.garden_all"]["attributes"]["entity_id"] += ["light.wall_repeat", "light.not_a_switcher"]
+        self.show(home, "groups")
+        self.tap("edit-light.garden_all")
+        self.assertIn("Another brand", self.row("in-others").inner_text())
+        self.tap("in-light.garden_path", "group-save")
+        self.saved()
+        self.until("() => FakeHA.world.entities['light.wall_repeat'].hidden")
+        self.assertEqual(self.group("All garden")[2], ["light.garden_wall", "light.wall_repeat", "light.not_a_switcher"])
+        self.assertEqual([(f["hide_members"], f["all"]) for f in self.js("() => FakeHA.forms")], [(False, True)])   # as they were
+
+    def test_ac_groups(self):
+        self.show(homes.big("en"), "groups", before="FakeHA.known.checked['climate.attic_ac'] = { on: false }")
+        self.tap("new-group", "in-light.attic_lamp")
+        self.at("group-kind").select_option("ac")
+        self.assertEqual(self.at("in-light.attic_lamp").count(), 0)
+        self.assertEqual([self.at(f"in-climate.{a}_ac").count() for a in ("attic", "cellar", "studio", "study")], [0, 1, 1, 0])   # failed its check, and not set up
+        self.at("group-name").fill("Two ACs")
+        self.tap("in-climate.cellar_ac", "in-climate.studio_ac", "group-save")
+        self.saved()
+        self.assertEqual(self.group("Two ACs")[1:], [None, ["climate.cellar_ac", "climate.studio_ac"]])
+
+        self.tap("edit-switch.upper_acs")
+        self.assertTrue(self.at("in-climate.attic_ac").is_checked())   # it was in the group already
+        self.at("group-name").fill("Top")
+        self.tap("in-climate.attic_ac", "group-save")
+        self.saved()
+        self.assertEqual(self.group("Top"), ["switch.upper_acs", None, ["climate.cellar_ac", "climate.garden_ac"]])
+        self.assertEqual(self.calls(), [])
+
+    def test_remove_a_group(self):
+        self.show(homes.big("en"), "groups", before="""FakeHA.schedules = [{ schedule_id: '1', listed: true, entity_id: 'switch.schedule_1',
+            timeslots: [{ start: '20:00:00', actions: [{ service: 'light.turn_on', entity_id: 'light.all_lamps' }] }] }]""")
+        for group, name, warned in (("light.all_lamps", "All lamps", 1), ("switch.lower_acs", "Lower ACs", 0)):
+            with self.subTest(group):
+                self.tap(f"edit-{group}", "group-remove", "remove-no", "group-remove")
+                self.at("remove-yes").wait_for()
+                self.assertEqual(self.row("form").inner_text().count("1 schedule switches this group"), warned)
+                self.assertIsNotNone(self.group(name))
+                self.tap("remove-yes")
+                self.at("new-group").wait_for()
+                self.assertIsNone(self.group(name))
+        self.assertIsNotNone(self.group("Upper ACs"))
+
+    def test_groups_follow_a_light_to_another_room(self):
+        home = homes.lights_only("he")
+        home.light("study_wall", "קיר", "study")
+        home.group("light.study_all", "group", "אורות העבודה", ["light.study_lamp", "light.study_wall"], area="study")
+        self.show(home, "names")
+        self.assertEqual(self.at("to-groups").count(), 0)
+        self.at("room-light.garden_path").select_option("study")
+        self.tap("save", "to-groups")
+        self.assertIn("להוציא: שביל", self.row("fit:light.garden_all").inner_text())
+        self.assertIn("להוסיף: שביל", self.row("fit:light.study_all").inner_text())
+        self.assertNotIn("groups", self.done())
+        self.assertEqual(self.group("כל הגינה")[2], ["light.garden_path", "light.garden_wall"])   # nothing changes until it's confirmed
+        self.shot("setup-moved-he")
+        self.fits()
+        self.tap("fit")
+        self.at("fit").wait_for(state="detached")
+        self.assertEqual((self.group("כל הגינה")[2], self.group("אורות העבודה")[2]),
+                         (["light.garden_wall"], ["light.study_lamp", "light.study_wall", "light.garden_path"]))
+        self.assertIn("groups", self.done())
+
+    def test_a_group_can_stay_different_from_its_room(self):
+        self.show(homes.lights_only("en"), "groups", before="FakeHA.put('devices', 'spare', { area_id: 'garden' })")
+        self.tap("skip-fit:light.garden_all")
+        self.at("fit").wait_for(state="detached")
+        self.assertEqual(self.js("() => FakeHA.known.skipped"), ["fit:light.garden_all"])
+        self.assertEqual(len(self.group("All garden")[2]), 2)
 
     def test_last_step_says_what_is_left(self):
         self.show(homes.fresh("he", 2, 2), "groups")

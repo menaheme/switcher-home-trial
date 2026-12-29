@@ -42,7 +42,7 @@ class Home:
         return f"climate.{key}"
 
     def group(self, entity_id, platform, name, members, area=None):
-        return self.entity(entity_id, platform, "off", name, area=area, attributes={"entity_id": members})
+        return self.entity(entity_id, platform, "off", name, area=area, attributes={"entity_id": members}, config_entry_id=f"entry_{entity_id}")
 
     def world(self):
         return {"states": self.states, "entities": self.entities, "devices": self.devices, "areas": self.areas, "language": self.language,
