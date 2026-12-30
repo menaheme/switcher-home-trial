@@ -628,6 +628,19 @@ async def speaking(ha, acs):
     check("that ends the question", (question, "הדלקתי" in (said or "") or said), (False, True))
     await ac_did("and off", f"תכבה את {its_name}", "off")
     await did("the boiler for half an hour", "תדליק את הדוד לחצי שעה", [(BOILER, "on", 1800)], "הדלקתי")
+
+    async def told_off_at():
+        """The times in the answer, unless they are half an hour from now"""
+        said, _, _ = await say(ha, "מה מצב הדוד?")
+        zone, now = ZoneInfo((await ha.ws(type="get_config"))["time_zone"]), datetime.now(ZoneInfo("UTC"))
+        good = {f"{(now + timedelta(minutes=m)).astimezone(zone):%H:%M}" for m in (28, 29, 30, 31)}
+        times = set(re.findall(r"\d\d:\d\d", said))
+        return times - good, bool(times)
+
+    wrong, _ = await told_off_at()
+    check("the time from before isn't told", wrong, set())
+    await asyncio.sleep(12)      # the Switcher has said its own by then
+    check("and then the time is", await told_off_at(), (set(), True))
     await did("when it goes off", "מתי הדוד נכבה?", [], "Scheduler")
     await did("the boiler for longer than it may", "תדליק את הדוד לשעתיים", [(BOILER, "on", 3600)], "הכי הרבה")
     await did("the boiler off", "תכבה את הדוד", [(BOILER, "off", 0)], "כיביתי")

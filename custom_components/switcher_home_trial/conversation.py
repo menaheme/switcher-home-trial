@@ -188,13 +188,15 @@ class Voice(conversation.ConversationEntity):
         return OFF if state.state == "off" else ON
 
     def _off_at(self, boiler):
-        """When the boiler's Switcher turns it off, from the Switcher integration's own sensor. Just after it was turned on the
-        sensor may still have the time before."""
+        """When the boiler's Switcher turns it off, from the Switcher integration's own sensor. For some seconds after it was
+        turned on, the sensor still has the time before."""
+        switch = self.hass.states.get(boiler.entity or boiler.id)
         registry = er.async_get(self.hass)
         entity = registry.async_get(boiler.id)
         for sensor in er.async_entries_for_device(registry, entity.device_id) if entity and entity.device_id else []:
             state = self.hass.states.get(sensor.entity_id)
-            if sensor.translation_key == "shutdown_time" and state and (at := dt_util.parse_datetime(state.state)) and at > dt_util.utcnow():
+            if sensor.translation_key == "shutdown_time" and state and state.last_reported >= switch.last_changed and (
+                    at := dt_util.parse_datetime(state.state)):
                 return dt_util.as_local(at)
         return None
 
