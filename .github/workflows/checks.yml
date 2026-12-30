@@ -27,6 +27,10 @@ jobs:
           IMAGE: ghcr.io/home-assistant/home-assistant:2026.12.4   # aioswitcher is the one test_ha/switcher_kis/manifest.json names
         run: |
           mkdir /tmp/config && python3 test_ha/pack.py | tar -x -C /tmp/config
+          # The Scheduler component that the timings page is written for
+          curl -fsSL -o /tmp/scheduler.zip https://github.com/nielsfaber/scheduler-component/releases/download/v3.3.9/scheduler.zip
+          echo "dcb173b957aee9f08618ca550be89343a63252582c00c24e9017faa3d20220df  /tmp/scheduler.zip" | sha256sum -c
+          unzip -q /tmp/scheduler.zip -d /tmp/config/custom_components/scheduler
           printf 'frontend:\nconfig:\nrepairs:\nsystem_log:\nbackup:\n' > /tmp/config/configuration.yaml
           docker create --name ha --network none -v /tmp/config:/config "$IMAGE"
           docker cp ha:/usr/src/homeassistant/homeassistant/components/switcher_kis /tmp/built_in

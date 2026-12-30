@@ -28,7 +28,7 @@ class NotPossible(ValueError):
 
 def defaults(remote) -> dict:
     """What "on" means until someone chooses. Only for a remote that can turn its AC on."""
-    has = _choices(remote)
+    has = choices_of(remote)
     main = next((mode for mode in (*SEASONS, *MODES) if mode in has))
     fans = [name for name in FAN_ORDER if FANS[name] in has[main].fans]
     return {
@@ -49,7 +49,7 @@ def preset(remote, setting, season, mode=None, temperature=None, fan=None, swing
     """What to send. The last four are asked for this once, and are sent as asked or not at all. The rest is the AC's
     own setting; there, a fan speed or swing that the mode doesn't have gives way to one that it has."""
     name = mode or (season if setting["mode"] == SEASON else setting["mode"])
-    has = _choices(remote).get(name)
+    has = choices_of(remote).get(name)
     if has is None:
         raise NotPossible(f"its remote has no codes for {name}")
     if temperature is not None and not has.temperatures:
@@ -72,14 +72,14 @@ def other_temperature(remote, setting, season) -> int | None:
         own = preset(remote, setting, season)
     except NotPossible:
         return None
-    others = [t for t in _choices(remote)[own.mode.name.lower()].temperatures
+    others = [t for t in choices_of(remote)[own.mode.name.lower()].temperatures
               if t != own.temperature and can_send(remote, replace(own, temperature=t))]
     return min(others, key=lambda t: (abs(abs(t - own.temperature) - 2), t), default=None)
 
 
 def offered(remote) -> dict:
     """{field: what can be chosen for it}. A field without a choice is left out."""
-    has = _choices(remote)
+    has = choices_of(remote)
     modes = [SEASON] * any(s in has for s in SEASONS) + list(has)
     fans = [name for name in FANS if any(FANS[name] in c.fans for c in has.values())]
     found = {"mode": modes, **{s: has[s].temperatures for s in SEASONS if s in has}, "fan": fans,
@@ -89,7 +89,7 @@ def offered(remote) -> dict:
 
 def wrong_field(remote, setting) -> str | None:
     """The field with a choice this AC could never get when it is turned on, or None."""
-    has = _choices(remote)
+    has = choices_of(remote)
     modes = [s for s in SEASONS if s in has] if setting["mode"] == SEASON else [setting["mode"]]
     sent = []
     for mode in modes:
@@ -104,5 +104,6 @@ def wrong_field(remote, setting) -> str | None:
     return "swing" if setting["swing"] and not any(p.swing for p in sent) else None
 
 
-def _choices(remote) -> dict:
+def choices_of(remote) -> dict:
+    """{mode: what its remote has codes for with it (ac_commands.choices)}"""
     return {mode.name.lower(): has for mode, has in choices(remote).items()}

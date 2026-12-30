@@ -1,4 +1,4 @@
-"""The devices page on made-up homes (homes.py)."""
+"""The home page on made-up homes (homes.py), and the same devices as a card."""
 
 import os
 import sys
@@ -13,20 +13,21 @@ CARD = "switcher-home-trial-devices"
 
 
 class Pages(browser.PageTest):
-    def show(self, home):
+    def show(self, home, tag=CARD):
         self.open(home)
-        self.js("tag => FakeHA.mount(tag)", CARD)
+        self.js("tag => FakeHA.mount(tag)", tag)
 
     def seen(self):
         """{section title: [row ids]}"""
         return self.js("""tag => Object.fromEntries([...document.querySelector(tag).shadowRoot.querySelectorAll('section')]
-            .map((s) => [s.querySelector('h2').textContent, [...s.querySelectorAll('.row')].map((r) => r.dataset.id)]))""", CARD)
+            .map((s) => [s.querySelector('h3').textContent, [...s.querySelectorAll('.item')].map((r) => r.dataset.item)]))""", CARD)
 
     def row(self, entity_id):
+        """Its switch"""
         return self.page.locator(f"[data-id='{entity_id}']")
 
     def state(self, entity_id):
-        return self.row(entity_id).locator(".state").inner_text()
+        return self.page.locator(f"[data-item='{entity_id}'] .state").inner_text()
 
     def set(self, **states):
         """set(light__study_lamp="on")"""
@@ -83,7 +84,7 @@ class Pages(browser.PageTest):
 
     def test_a_tap_never_uses_climate(self):
         self.show(homes.big("en"))
-        self.assertEqual(self.state("climate.cellar_ac"), "On")
+        self.assertEqual(self.state("climate.cellar_ac"), "On · cooling 23° · room 26°")
         for entity_id in ("light.attic_lamp", "climate.cellar_ac", "climate.attic_ac", "switch.upper_acs", "switch.heater", "cover.shade"):
             self.row(entity_id).click()
             self.assertEqual(self.state(entity_id), "Sending…")
@@ -118,7 +119,7 @@ class Pages(browser.PageTest):
     def test_an_ac_that_is_not_set_up_is_shown_but_not_switched(self):
         self.show(homes.big("en"))
         self.assertTrue(self.row("climate.study_ac").is_disabled())
-        self.assertEqual(self.state("climate.study_ac"), "Not set up yet")
+        self.assertEqual(self.state("climate.study_ac"), "Not set up yet · room 26°")
 
     def test_the_season(self):
         for language, cooling, heating in (("he", "קירור", "חימום"), ("en", "Cooling", "Heating")):
@@ -189,11 +190,11 @@ class Pages(browser.PageTest):
         home.light("attic_lamp", "Lamp <b>1</b>", "attic")
         self.js("w => FakeHA.start(w)", home.world())
         self.assertEqual(self.seen(), {"Study": ["light.study_lamp"], "Attic": ["light.attic_lamp"]})
-        self.assertEqual(self.row("light.attic_lamp").locator(".name").inner_text(), "Lamp <b>1</b>")   # a name is only text
+        self.assertEqual(self.page.locator("[data-item='light.attic_lamp'] .name").inner_text(), "Lamp <b>1</b>")   # a name is only text
 
     def test_an_unrelated_change_draws_nothing(self):
         self.show(homes.big("en"))
-        self.js("tag => { window.kept = document.querySelector(tag).shadowRoot.querySelector('.row'); }", CARD)
+        self.js("tag => { window.kept = document.querySelector(tag).shadowRoot.querySelector('.item'); }", CARD)
         self.set(sensor__heater_power="12")
         self.assertTrue(self.js("() => kept.isConnected"))
 

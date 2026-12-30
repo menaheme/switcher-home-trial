@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv, service
 from homeassistant.loader import async_get_integration
 
-from . import ac_commands, ac_settings, setup_page
+from . import ac_commands, ac_settings, panels, setup_page
 from .const import DOMAIN, HAS_SETTINGS, SERVICE_TURN_ON_WITH
 from .days import Days, async_forget as async_forget_days
 
@@ -48,6 +48,7 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
         hass, DOMAIN, SERVICE_TURN_ON_WITH, entity_domain=SWITCH, schema=TURN_ON_WITH, func="async_turn_on_with",
         required_features=[HAS_SETTINGS])
     setup_page.async_setup(hass)
+    panels.async_setup(hass)
     return True
 
 
@@ -61,24 +62,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     add_extra_js_url(hass, cards)
     entry.async_on_unload(lambda: remove_extra_js_url(hass, cards))
-    await setup_page.async_show(hass, files)
+    await panels.async_show(hass, files)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if entry.disabled_by:
-        setup_page.async_hide(hass)
+        panels.async_hide(hass)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    setup_page.async_hide(hass)
+    panels.async_hide(hass)
     await setup_page.async_forget(hass)
     await async_forget_days(hass)
 
 
 async def _serve_files(hass: HomeAssistant) -> str:
-    """The address of the cards and the setup page. The version is in the path, not after a "?", so the files they import
+    """The address of the cards and the pages. The version is in the path, not after a "?", so the files they import
     are new too after an update, and browsers may keep them."""
     version = (await async_get_integration(hass, DOMAIN)).version
     path = f"/{DOMAIN}/{version}"

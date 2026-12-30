@@ -1,5 +1,4 @@
-"""The setup page's side in Home Assistant: its place in the sidebar, what it remembers, finding a lamp by switching it,
-and AC groups.
+"""The setup page's side in Home Assistant: what it remembers, finding a lamp by switching it, and AC groups.
 
 Remembered is only what can't be read from Home Assistant: which devices were confirmed, what each AC did when it was
 checked, and which suggestions were declined. Rooms, names and light groups are Home Assistant's own; the page
@@ -11,7 +10,7 @@ from uuid import uuid4
 
 import probatio
 
-from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components import websocket_api
 from homeassistant.const import ATTR_ENTITY_ID, CONF_ID, CONF_NAME, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -24,8 +23,6 @@ from . import ac_settings
 from .const import CONF_GROUPS, CONF_SEASON, DOMAIN, SWITCHER
 from .switch import group_id, switcher_id
 
-PATH = "switcher-home-setup"
-TITLE = {"he": "הגדרת הבית", "en": "Home setup"}
 PAGE = f"{DOMAIN}_setup"
 CHECKS = ("on", "temperature", "off")
 REST_S = 10       # between two switches of a light
@@ -38,19 +35,6 @@ def async_setup(hass: HomeAssistant) -> None:
     hass.data[PAGE] = SetupPage(hass)
     for command in (ws_get, ws_save, ws_flash, ws_group):
         websocket_api.async_register_command(hass, command)
-
-
-async def async_show(hass: HomeAssistant, files: str) -> None:
-    """Add it to the sidebar. Left alone when it's there already, so reloading the integration doesn't close it."""
-    if not frontend.async_panel_exists(hass, PATH):
-        await panel_custom.async_register_panel(
-            hass, PATH, "switcher-home-trial-setup", sidebar_title=TITLE.get(hass.config.language, TITLE["en"]),
-            sidebar_icon="mdi:home-edit-outline", module_url=f"{files}/setup.js", require_admin=True)
-
-
-@callback
-def async_hide(hass: HomeAssistant) -> None:
-    frontend.async_remove_panel(hass, PATH, warn_if_unknown=False)
 
 
 async def async_forget(hass: HomeAssistant) -> None:

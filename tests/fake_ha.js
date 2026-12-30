@@ -5,9 +5,10 @@
 // The registries, the forms for groups and the product's own commands (setup_page.py) answer as the real ones do, as far as
 // the setup page uses them.
 //
+// FakeHA.seed([...]): schedules that are there already. FakeHA.days: { date: kind }. FakeHA.logbook: what the logbook answers.
 // FakeHA.calls: service calls. FakeHA.ran: actions a schedule ran. FakeHA.faults: { "<step>": what goes wrong }.
 window.FakeHA = (() => {
-  const F = { calls: [], ran: [], cards: [], schedules: [], tags: {}, faults: {}, lag: 150, nextId: 1,
+  const F = { calls: [], ran: [], logbook: [], days: {}, listeners: new Set(), cards: [], schedules: [], tags: {}, faults: {}, lag: 150, nextId: 1,
     version: "www", backup: "daily", also: [], known: { devices: [], skipped: [], checked: {}, unusable: {}, without_codes: [] }, flows: {},
     holidays: [["Passover", "2027-04-22", "2027-04-23"], ["Rosh Hashana", "2027-10-02", "2027-10-04"]].map(([summary, start, end]) => ({ summary, start: { date: start }, end: { date: end } })) };
   const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -16,8 +17,23 @@ window.FakeHA = (() => {
 
   F.start = (world) => { F.world = world; F.build(); };
   F.build = () => {
-    F.hass = { ...F.world, callService, callApi, callWS };
+    // The Scheduler has a switch for each schedule
+    const switches = Object.fromEntries(F.schedules.filter((s) => !s.broken).map((s) => [s.entity_id, { entity_id: s.entity_id, state: s.enabled ? "on" : "off", attributes: {} }]));
+    F.hass = { connected: true, ...F.world, states: { ...F.world.states, ...switches }, connection: { subscribeMessage }, callService, callApi, callWS };
     for (const card of F.cards) card.hass = F.hass;
+  };
+  function subscribeMessage(told, { type }) {
+    if (type !== "scheduler_updated") return Promise.reject({ code: "unknown_command", message: type });
+    F.listeners.add(told);
+    return Promise.resolve(() => F.listeners.delete(told));
+  }
+  const tell = () => { F.build(); for (const told of F.listeners) told({}); };
+  F.seed = (all) => {
+    for (const s of all) {
+      F.schedules.push({ weekdays: ["daily"], start_date: null, end_date: null, tags: [], repeat_type: "repeat", enabled: true, listed: true,
+        schedule_id: (F.nextId++).toString(16).padStart(6, "0"), entity_id: `switch.schedule_${F.nextId}`, ...s, timeslots: filled(s.timeslots) });
+    }
+    tell();
   };
   F.mount = (tag, props = {}) => {
     const card = document.createElement(tag);
@@ -46,7 +62,7 @@ window.FakeHA = (() => {
     F.calls.push([`${domain}.${service}`, copy(data)]);
     if (F.faults.service) return Promise.reject({ code: "home_assistant_error", message: F.faults.service });
     const s = F.schedules.find((x) => x.entity_id === data.entity_id);
-    if (s && F.faults.turn_off !== "ignored") later(F.lag, () => { s.enabled = service === "turn_on"; update(s); });
+    if (s && F.faults.turn_off !== "ignored") later(F.lag, () => { s.enabled = service === "turn_on" && !s.broken; update(s); tell(); });
     return Promise.resolve({});
   }
 
@@ -80,7 +96,7 @@ window.FakeHA = (() => {
   }
   // After every change the component works out where it is, and runs the slot it is in
   function update(s) {
-    if (s.enabled) for (const slot of s.timeslots) if (inSlot(s, slot)) F.ran.push(...slot.actions.map((a) => [a.service, a.entity_id]));
+    if (s.enabled && !s.broken) for (const slot of s.timeslots) if (inSlot(s, slot)) F.ran.push(...slot.actions.map((a) => [a.service, a.entity_id]));
   }
 
   const filled = (slots) => slots.map((x) => ({ stop: null, conditions: [], condition_type: null, track_conditions: false, ...x,
@@ -101,16 +117,19 @@ window.FakeHA = (() => {
       const s = { weekdays: ["daily"], start_date: null, end_date: null, name: null, tags: [], ...data, timeslots: filled(data.timeslots),
         schedule_id: (F.nextId++).toString(16).padStart(6, "0"), enabled: true, entity_id: `switch.schedule_${slug(data.name || "x")}` };
       F.schedules.push(s);
-      if (F.faults.listed !== "never") later(F.lag, () => { s.listed = true; update(s); });
+      if (F.faults.listed !== "never") later(F.lag, () => { s.listed = true; update(s); tell(); });
     } else if (path === "scheduler/edit") {
       const wrong = invalid(data, [...TOP, "schedule_id"], ["schedule_id"]);
       if (wrong) return refuse(wrong);
       const s = F.schedules.find((x) => x.schedule_id === data.schedule_id);
       if (s && F.faults.edit !== "ignored") {
-        later(F.lag, () => { Object.assign(s, { start_date: null, end_date: null }, data, data.timeslots ? { timeslots: filled(data.timeslots) } : {}); update(s); });
+        // A new name removes its switch and its timer until a restart (__init__.py, async_edit_schedule)
+        if (data.name && data.name !== s.name) s.broken = true;
+        later(F.lag, () => { Object.assign(s, { start_date: null, end_date: null }, data, data.timeslots ? { timeslots: filled(data.timeslots) } : {}); update(s); tell(); });
       }
     } else if (path === "scheduler/remove") {
       if (F.faults.remove !== "ignored") F.schedules = F.schedules.filter((x) => x.schedule_id !== data.schedule_id);
+      later(F.lag, tell);
     } else return form(method, path, data);
     return Promise.resolve({ success: true });
   }
@@ -118,7 +137,7 @@ window.FakeHA = (() => {
   function callWS(msg) {
     if (msg.type !== "scheduler") return other(msg);
     // Until it was added, a schedule is listed with nothing but these
-    return Promise.resolve(copy(F.schedules.map(({ listed, ...s }) => (listed ? { next_entries: [], timestamps: [], ...s }
+    return Promise.resolve(copy(F.schedules.map(({ listed, broken, ...s }) => (listed ? { next_entries: [], timestamps: [], ...s }
       : { next_entries: [], timestamps: [], name: "", entity_id: s.entity_id, tags: [] }))));
   }
 
@@ -129,6 +148,8 @@ window.FakeHA = (() => {
     if (F.faults[type]) return Promise.reject({ code: "unknown_error", message: F.faults[type] });
     const rename = (id, name) => attribute(id, "friendly_name", name);
     switch (type) {
+      case "switcher_home_trial/home": return Promise.resolve(copy({ version: F.version, acs: F.acs || remotes(), days: F.days }));
+      case "logbook/get_events": return Promise.resolve(copy(F.logbook.filter((e) => data.entity_ids.includes(e.entity_id))));
       case "backup/config/info": return Promise.resolve({ config: { schedule: { recurrence: F.backup } } });
       case "config/area_registry/list": return Promise.resolve(Object.values(w.areas));
       case "config/area_registry/create": {
@@ -169,6 +190,12 @@ window.FakeHA = (() => {
       case "switcher_home_trial/setup/flash": return new Promise((done) => later(1000, () => done({ also: F.also })));
       default: return Promise.reject({ code: "unknown_command", message: type });
     }
+  }
+  // Every AC that is set up can do the same
+  function remotes() {
+    const temperatures = Array.from({ length: 15 }, (_, n) => 16 + n), fans = ["low", "medium", "high", "auto"], own = Object.values(F.world.entities);
+    const can = { cool: { temperatures, fans }, heat: { temperatures, fans }, dry: { temperatures: [], fans: ["auto"] }, fan: { temperatures: [], fans: ["low", "medium", "high"] } };
+    return Object.fromEntries(own.filter((e) => e.platform === "switcher_home_trial" && own.some((c) => c.entity_id.startsWith("climate.") && c.device_id === e.device_id)).map((e) => [e.entity_id, can]));
   }
   F.asked = [];
   F.forms = [];

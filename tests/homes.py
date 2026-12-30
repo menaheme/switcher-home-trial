@@ -7,11 +7,12 @@ class Home:
     def __init__(self, language="he"):
         self.language = language
         self.states, self.entities, self.devices, self.areas = {}, {}, {}, {}
-        self.config = {"version": "2026.12.4", "components": ["scheduler", "hacs"], "time_zone": "Asia/Jerusalem", "country": "IL",
+        self.config = {"version": "2026.12.4", "components": ["scheduler", "hacs", "logbook"], "time_zone": "Asia/Jerusalem", "country": "IL",
                        "latitude": 31, "longitude": 35}
         for entity_id, state, more in (("sensor.day_type", "shabbat", {"attributes": {"tomorrow": "regular"}}), ("select.today", "auto", {}),
                                        ("calendar.holidays", "off", {})):   # the tests' day is a Saturday
             self.entity(entity_id, PRODUCT, state, entity_id, device="days", translation_key=entity_id.split(".")[1], **more)
+        self.entity("sun.sun", "sun", "above_horizon", "Sun", attributes={"next_rising": "2027-03-07T04:01:00+00:00", "next_setting": "2027-03-06T15:43:00+00:00"})
 
     def t(self, he, en):
         return he if self.language == "he" else en
@@ -38,10 +39,11 @@ class Home:
     def ac(self, key, name, area=None, state="off", ready=True):
         """`ready`: set up in the product, which then has a switch on the same device."""
         self.device(key, "Switcher Breeze", area, name)
-        self.entity(f"climate.{key}", SWITCHER, state, name, device=key)
+        self.entity(f"climate.{key}", SWITCHER, state, name, device=key, attributes={"temperature": 23, "fan_mode": "low", "current_temperature": 26})
         self.entity(f"switch.{key}_child_lock", SWITCHER, "off", f"{name} lock", device=key, entity_category="config")
         if ready:
-            self.entity(f"switch.{key}", PRODUCT, "off" if state == "off" else "on", name, device=key)
+            self.entity(f"switch.{key}", PRODUCT, "off" if state == "off" else "on", name, device=key,
+                        attributes={"on_mode": "cool", "on_temperature": 24, "on_fan": "auto"})
         return f"climate.{key}"
 
     def group(self, entity_id, platform, name, members, area=None):
@@ -98,14 +100,15 @@ def big(language="he"):
     home.entity("select.season", PRODUCT, "cool", "AC season", translation_key="season")
     home.device("heater", "Switcher Touch", "cellar")
     home.entity("switch.heater", SWITCHER, "off", home.t("דוד", "Boiler"), device="heater")
-    home.entity("switch.heater_timed", PRODUCT, "off", home.t("דוד עם טיימר", "Boiler with timer"), device="heater")
+    home.entity("switch.heater_timed", PRODUCT, "off", home.t("דוד עם טיימר", "Boiler with timer"), device="heater", attributes={"off_after_minutes": 60})
     home.device("iron", "Switcher Power Plug", "laundry")
     home.entity("switch.iron", SWITCHER, "off", home.t("שקע", "Plug"), device="iron")
     home.device("shade", "Switcher Runner S11", "studio")
     home.entity("cover.shade", SWITCHER, "closed", home.t("תריס", "Shutter"), device="shade")
     home.entity("light.shade_spot", SWITCHER, "off", home.t("ספוט", "Spot"), device="shade", area="library",
                 name=home.t("ספוט", "Spot"))   # its own room wins
-    home.entity("sensor.heater_power", SWITCHER, "0", "Power", device="heater")
+    home.entity("sensor.heater_power", SWITCHER, "0", "Power", device="heater", attributes={"device_class": "power", "unit_of_measurement": "W"})
+    home.entity("sensor.heater_off_at", SWITCHER, "unknown", "Turns off at", device="heater", translation_key="shutdown_time")
     return home
 
 
@@ -122,7 +125,6 @@ def fresh(language="he", rooms=10, acs=8):
         home.light(f"b{n}", home.t(f"קיר {room}", f"{room} wall"))
         if n < acs:
             home.ac(f"c{n}", home.t(f"מזגן {room}", f"{room} AC"))
-            home.states[f"switch.c{n}"]["attributes"].update(on_mode="cool", on_temperature=24, on_fan="auto")
     if acs:
         home.entity("select.season", PRODUCT, "cool", "AC season", translation_key="season")
     return home

@@ -13,6 +13,7 @@
 
 export const SWITCHER = "switcher_kis";        // Home Assistant's own Switcher integration
 export const PRODUCT = "switcher_home_trial";
+const DAY_KEYS = ["day_type", "today", "holidays", "shabbat_eve", "shabbat", "holiday_eve", "holiday", "holy_day", "holy_day_eve"];
 const KIND_ORDER = ["light_group", "light", "ac_group", "ac", "boiler", "plug", "cover"];
 
 const domain = (id) => id.split(".")[0];
@@ -67,4 +68,11 @@ export function discover(hass) {
     .filter((r) => r.items.length);
   const season = items.some((i) => i.kind === "ac" && i.entity) && of(PRODUCT, "select").find((e) => e.translation_key === "season")?.entity_id;
   return { rooms, whole: items.filter((i) => isGroup(i) && !room(i)), season: season || null };
+}
+
+// {translation key: entity ID} of the product's own entities about the day
+export function dayEntities(hass) {
+  return Object.fromEntries(Object.values(hass.entities)
+    .filter((e) => e.platform === PRODUCT && DAY_KEYS.includes(e.translation_key) && hass.states[e.entity_id])
+    .map((e) => [e.translation_key, e.entity_id]));
 }

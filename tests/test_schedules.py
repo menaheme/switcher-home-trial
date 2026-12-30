@@ -114,31 +114,6 @@ class Schedules(browser.PageTest):
         self.assertIn("error", self.again())
         self.assertEqual(self.kept(), before)
 
-    def test_from_the_page(self):
-        for language, device, name in (("en", "switch.upper_acs", "Upper ACs Turn off 22:30 Shabbat"),
-                                       ("he", "climate.attic_ac", "מזגן עליית גג כיבוי 22:30 שבת")):
-            with self.subTest(language):
-                self.open(homes.big(language))
-                self.js("() => FakeHA.mount('switcher-home-trial-schedule')")
-                form = self.page.locator("switcher-home-trial-schedule form")
-                offered = form.locator("[name=device] option").evaluate_all("all => all.map((o) => o.value)")
-                self.assertNotIn("climate.study_ac", offered)   # not set up
-                form.locator("[name=device]").select_option(device)
-                form.locator("[name=action]").select_option("off")
-                form.locator("[name=time]").fill("22:30")
-                form.locator("[name=days]").select_option("shabbat")
-                form.locator("button").click()
-                for _ in range(50):
-                    self.page.clock.run_for(100)
-                    if form.locator("button").is_enabled():
-                        break
-                self.assertIn(name, form.locator(".result").inner_text())
-                made, = self.kept()
-                self.assertEqual((made["name"], made["tags"], made["weekdays"], made["enabled"]), (name, ["שבת"], ["sat"], False))
-                self.assertEqual(made["timeslots"][0]["actions"], [
-                    {"service": "switch.turn_off", "entity_id": device.replace("climate.", "switch."), "service_data": {}}])
-                self.shot(f"schedule-{language}")
-
 
 if __name__ == "__main__":
     unittest.main()

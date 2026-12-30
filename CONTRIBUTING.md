@@ -36,7 +36,8 @@ those projects' source, so a pass here still has to be repeated in a running Hom
 `test_ha/` is for that, and only for a test Home Assistant that can't reach any real Switcher: a stand-in for the Switcher integration with
 made-up devices, which hides the built-in one. `python test_ha/pack.py` writes it and the integration as one tar, to unpack in the
 configuration folder. The `tests` check does that in Home Assistant's own container, without a network, and runs `test_ha/try_home.py` there:
-it adds the integration, uses its options, restarts, and reads every command the made-up ACs and boiler received.
+it adds the integration, uses its options, restarts, and reads every command the made-up ACs and boiler received. The check also downloads
+the Scheduler component, and `try_home.py` waits for schedules like those of the timings page to run in it.
 
 To try the setup page as an owner, copy `test_ha/owner_home.json` to the configuration folder as `made_up_home.json`, and `test_ha/house.html`
 to `www/`: the devices then come nameless and without rooms, and `/local/house.html` shows what really goes on and off in the house.
@@ -53,11 +54,14 @@ In `custom_components/switcher_home_trial/`:
   `binary_sensor.py` and `calendar.py`: how Home Assistant shows them.
 - `config_flow.py`: adding it asks nothing; its options set an AC's "on" and a boiler's time, add, replace or remove an AC group, and hide
   linked wall switches.
-- `setup_page.py`: the setup page's place in the sidebar, what it remembers, and finding a lamp by switching it.
+- `panels.py`: the three pages in the sidebar, and what the home and timings pages ask: each AC's choices and the coming special days.
+- `setup_page.py`: what the setup page remembers, and finding a lamp by switching it.
 - `__init__.py`: also serves the cards in `www/` to every page, and adds the action `turn_on_with` (`services.yaml`).
 - `www/discover.js`: a home's rooms, lights, groups and ACs, read from Home Assistant's areas, devices and entities.
-- `www/schedules.js`: creates a Scheduler schedule that is off and has never run, and reads it back.
-- `www/page.js`: what the cards and the setup page share: their look, and drawing them again when Home Assistant changes.
-- `www/home-cards.js`: the devices page, and a form that creates one schedule.
-- `www/setup.js`: the setup page's six steps. `www/setup-actions.js`: what it changes in Home Assistant. `www/rooms.js`: suggests a room
+- `www/schedules.js`: creates, changes, deletes and switches Scheduler schedules, and reads them back.
+- `www/timing-model.js`: what a schedule means: its days, its next run, and the form that edits it.
+- `www/page.js`: what the pages share: their look, and drawing them again when Home Assistant changes. `www/live.js`: what the home and
+  timings pages both follow.
+- `www/home.js`: the home page. `www/timings.js`: the timings page. `www/home-cards.js`: both as cards for a dashboard.
+- `www/setup.js`: the setup page's eight steps. `www/setup-actions.js`: what it changes in Home Assistant. `www/rooms.js`: suggests a room
   from a device's name.

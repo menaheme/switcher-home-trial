@@ -1,8 +1,9 @@
-"""Tries the ACs, the boiler and the lamps in a running, new test Home Assistant that has the made-up Switcher (pack.py). Run it inside Home Assistant's container:
+"""Tries the ACs, the boiler, the lamps and schedules in a running, new test Home Assistant that has the made-up Switcher (pack.py) and the
+Scheduler component. Run it inside Home Assistant's container:
 
     docker exec -i <container> python3 - < test_ha/try_home.py
 
-It creates the first user, adds both integrations, and checks every command the made-up devices received. Exits with 1 if a check failed.
+It creates the first user, adds the integrations, and checks every command the made-up devices received. Exits with 1 if a check failed.
 Never run it on a Home Assistant that controls a home.
 """
 
@@ -31,6 +32,8 @@ COOLS_ONLY = "ELEC7019"
 BOILER = "fa0013"
 LAMP, ITS_SECOND_SWITCH = "fa0001", "fa0002"
 SETUP = f"{PRODUCT}/setup"
+PAGES = {"switcher-home": "home", "switcher-home-timings": "timings", "switcher-home-setup": "setup"}
+FOR_ADMINISTRATORS = ["switcher-home-setup"]
 CONFIRMED = ["made-up device 1", "made-up device 2"]
 failed = []
 
@@ -208,7 +211,7 @@ async def main():
         group = await groups(ha, acs)
         await boiler(ha)
         await linked(ha)
-        await panel(ha, True, "the setup page is in the sidebar, for administrators")
+        await panels(ha, True, "the pages are in the sidebar")
         await setup_page(ha, acs)
         await find_lamp(ha)
         await until("the AC switches after the Switcher integration was disabled", lambda: usable(ha, acs), 60)
@@ -216,6 +219,7 @@ async def main():
         await rooms_and_names(ha)
         await not_for_others(ha)
         gone = await days(ha)
+        renamed = await schedules(ha, acs)
 
         await ha.call("select.select_option", acs.season, option="heat")
         check("no errors in the log", await ha.errors(), [])
@@ -234,6 +238,7 @@ async def main():
               (CONFIRMED, ["acs"], {"on": True, "off": False}))
         check("what someone chose for today survives a restart", await day(ha), ("shabbat_eve", "shabbat", True))
         check("a holiday that was removed stays away", gone in {e["uid"] for e in await holidays(ha)}, False)
+        await back_after_a_restart(ha, renamed)
         await removed(ha)
         check("no errors in the log after a restart", await ha.errors(), [])
 
@@ -404,14 +409,18 @@ async def linked(ha):
     check("also when the form sends no list", await hidden(), [])
 
 
-async def panel(ha, there, what):
-    found = (await ha.ws(type="get_panels")).get("switcher-home-setup")
-    check(what, bool(found and found["require_admin"]), there)
-    if found:
-        async with ha.session.get(BASE + found["config"]["_panel_custom"]["module_url"]) as r:
-            check("its page is served", (r.status, "switcher-home-trial-setup" in await r.text()), (200, True))
-        version = (await ha.ws(type=f"{SETUP}/get"))["version"]
-        check("from a path with the version it is told", found["config"]["_panel_custom"]["module_url"], f"/{PRODUCT}/{version}/setup.js")
+async def panels(ha, there, what):
+    found = {path: panel for path, panel in (await ha.ws(type="get_panels")).items() if path in PAGES}
+    check(what, sorted(found), sorted(PAGES) if there else [])
+    check("only the setup page is for administrators", [path for path in found if found[path]["require_admin"]], FOR_ADMINISTRATORS if there else [])
+    if not found:
+        return
+    version = (await ha.ws(type=f"{PRODUCT}/home"))["version"]
+    for path, panel in found.items():
+        page, custom = PAGES[path], panel["config"]["_panel_custom"]
+        check(f"{page}: from a path with the version it is told", custom["module_url"], f"/{PRODUCT}/{version}/{page}.js")
+        async with ha.session.get(BASE + custom["module_url"]) as r:
+            check(f"{page}: its page is served", (r.status, f"switcher-home-trial-{page}" in await r.text(), custom["name"]), (200, True, f"switcher-home-trial-{page}"))
 
 
 async def setup_page(ha, acs):
@@ -538,7 +547,7 @@ async def rooms_and_names(ha):
 
 
 async def not_for_others(ha):
-    """Someone who isn't an administrator gets none of the setup page's commands."""
+    """Someone who isn't an administrator has the home and timings pages, and gets none of the setup page's commands."""
     client, password = BASE + "/", secrets.token_urlsafe(18)
     user = (await ha.ws(type="config/auth/create", name="Guest", group_ids=["system-users"]))["user"]
     await ha.ws(type="config/auth_provider/homeassistant/create", user_id=user["id"], username="guest", password=password)
@@ -549,6 +558,14 @@ async def not_for_others(ha):
     check("the guest is let in", (await guest.ws(type="auth/current_user")).get("is_admin"), False)
     for command, data in (("get", {}), ("save", {"devices": []}), ("flash", {"entity_id": await light_of(ha, LAMP)}), ("group", {"entity_id": []})):
         check(f"but not to {command}", (await guest.ws(type=f"{SETUP}/{command}", **data)).get("error"), "Unauthorized")
+    check("the guest has the other pages", sorted(path for path in await guest.ws(type="get_panels") if path in PAGES), sorted(set(PAGES) - set(FOR_ADMINISTRATORS)))
+    known = await guest.ws(type=f"{PRODUCT}/home")
+    check("and what they ask", known, await ha.ws(type=f"{PRODUCT}/home"))
+    ac = next(e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["platform"] == PRODUCT and e["unique_id"] == ID["ELEC7001"])
+    check("an AC's choices", {mode: (min(has["temperatures"], default=None), max(has["temperatures"], default=None)) for mode, has in known["acs"][ac].items() if mode in ("cool", "dry")},
+          {"cool": (16, 30), "dry": (None, None)})
+    check("each AC and no group", len(known["acs"]), len(USABLE))
+    check("the coming days", ({"shabbat_eve", "shabbat", "holiday_eve", "holiday"} >= set(known["days"].values()), len(known["days"]) > 100), (True, True))
 
 
 async def day_entities(ha):
@@ -623,17 +640,76 @@ async def days(ha):
     return gone
 
 
+async def schedules(ha, acs):
+    """What the timings page writes, in a real Scheduler: whether it runs by the kind of day and with an AC's settings, and what a new name does to one."""
+    await ha.add("scheduler")
+    await asyncio.sleep(11)   # it starts working 10 seconds after it was added
+    ids, zone = await day_entities(ha), ZoneInfo((await ha.ws(type="get_config"))["time_zone"])
+    kind = (await day(ha))[0]
+    lights = [await light_of(ha, f"fa000{n}") for n in (6, 7, 8, 9)]
+    at = (datetime.now(zone) + timedelta(seconds=100)).replace(second=0, microsecond=0)
+
+    async def add(name, service, entity_id, conditions=(), **data):
+        action = {"service": service, "entity_id": entity_id, **({"service_data": data} if data else {})}
+        when = {"conditions": [{"entity_id": ids["day_type"], "match_type": match, "value": value} for match, value in conditions]} if conditions else {}
+        when = {**when, "condition_type": "or" if conditions[0][0] == "is" else "and"} if conditions else {}
+        answer = await ha.http("/api/scheduler/add", {"name": name, "weekdays": ["daily"], "repeat_type": "repeat", "timeslots": [{"start": f"{at:%H:%M:%S}", **when, "actions": [action]}]})
+        check(f"{name}: the Scheduler takes it", answer.get("success"), True)
+
+    async def listed(name):
+        return next((s for s in await ha.ws(type="scheduler") if s.get("schedule_id") and s["name"] == name), None)
+
+    await add("Today's kind", "light.turn_on", lights[0], [("is", "holiday"), ("is", kind)])
+    await add("Another kind", "light.turn_on", lights[1], [("is", next(k for k in ("shabbat", "holiday") if k != kind))])
+    await add("Not on holy days", "light.turn_on", lights[2], [("not", "shabbat"), ("not", "holiday")])
+    await add("An AC", f"{PRODUCT}.turn_on_with", acs.switch["ELEC7001"], mode="heat", temperature=22, fan="low")
+    await add("Old name", "light.turn_on", lights[3])
+    old = await until("the schedules", lambda: listed("Old name"), 10)
+    check("a schedule has a switch, and it is on", (await ha.state(old["entity_id"])).get("state"), "on")
+    await ha.http("/api/scheduler/edit", {"schedule_id": old["schedule_id"], "name": "New name"})
+    await asyncio.sleep(2)
+    stopped = [s["schedule_id"] for s in await ha.ws(type="scheduler") if s.get("schedule_id") and "http_error" in await ha.state(s["entity_id"])]
+    check("after a new name it has no switch any more (so schedules.js never sends one)", stopped, [old["schedule_id"]])
+
+    before, codes = len(log()), len(acs.received())
+    check("all were made in time", datetime.now(zone) < at)
+    await asyncio.sleep(max(0, (at - datetime.now(zone)).total_seconds()) + 8)
+    sent = [e["id"] for e in log()[before:] if e["what"] == "command" and e["value"] == "01"]
+    check("the one for this kind of day ran", "fa0006" in sent)
+    check("the one for another kind didn't", "fa0007" in sent, False)
+    check("nor the one that isn't for holy days, unless today isn't one", "fa0008" in sent, kind not in ("shabbat", "holiday"))
+    check("nor the one with a new name", "fa0009" in sent, False)
+    got = acs.received()[codes:]
+    check("the AC turned on with the schedule's settings", ([remote for remote, _ in got], any(re.sub("^on_", "", key) == "ah22_f1" for _, keys in got for key in keys)), (["ELEC7001"], True))
+    await acs.codes("and off", "switch.turn_off", acs.switch["ELEC7001"], {"ELEC7001": "off"})
+    for s in await ha.ws(type="scheduler"):
+        if s.get("schedule_id") != old["schedule_id"]:
+            await ha.http("/api/scheduler/remove", {"schedule_id": s["schedule_id"]})
+    await asyncio.sleep(1)
+    check("the others are removed", [s.get("schedule_id") for s in await ha.ws(type="scheduler")], [old["schedule_id"]])
+    return old["schedule_id"]
+
+
+async def back_after_a_restart(ha, schedule_id):
+    async def works():
+        s = next((s for s in await ha.ws(type="scheduler") if s.get("schedule_id") == schedule_id), None)
+        return s and (await ha.state(s["entity_id"])).get("state") == "on" and s["name"]
+
+    check("the schedule with the new name works again after a restart", await until("its switch", works, 30), "New name")
+    await ha.http("/api/scheduler/remove", {"schedule_id": schedule_id})
+
+
 async def removed(ha):
     entry = next(e["entry_id"] for e in await ha.ws(type="config_entries/get") if e["domain"] == PRODUCT)
-    await panel(ha, True, "the setup page is there after a restart")
+    await panels(ha, True, "the pages are there after a restart")
     await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by="user")
-    await panel(ha, False, "it goes when the integration is disabled")
+    await panels(ha, False, "they go when the integration is disabled")
     await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by=None)
-    await panel(ha, True, "and comes back")
+    await panels(ha, True, "and come back")
     stored = [os.path.join(CONFIG, ".storage", f"{PRODUCT}.{name}") for name in ("setup", "days")]
     check("what it remembers is stored", [os.path.exists(path) for path in stored], [True, True])
     await ha.http(f"/api/config/config_entries/entry/{entry}", method="DELETE")
-    await panel(ha, False, "it goes when the integration is removed")
+    await panels(ha, False, "they go when the integration is removed")
     check("with what it remembered", [os.path.exists(path) for path in stored], [False, False])
     check("and its entities", [e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["platform"] == PRODUCT], [])
 

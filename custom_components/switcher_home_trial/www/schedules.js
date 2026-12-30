@@ -1,6 +1,6 @@
-// Creates a Scheduler schedule that is off, and proves it by reading it back. For the Scheduler component 3.3.9.
+// Creates, changes and deletes Scheduler schedules, and proves it by reading them back. For the Scheduler component 3.3.9.
 //
-// Its "add" makes that harder than it sounds:
+// A new one is created off. Its "add" makes that harder than it sounds:
 // 1. A new schedule is always on, and runs its action at once when it is created inside its own slot. So it is
 //    created with a start date a year ahead (PARKED_DAYS), turned off, and only then gets its real dates.
 //    If anything fails halfway, what is left can't run for a year.
@@ -8,7 +8,11 @@
 //    tag is taken off at the end.
 // 3. It rejects empty fields (a null stop, an empty list of conditions), so those are left out.
 //
-// A schedule that is turned on inside its slot also runs at once: whatever turns these on has to ask first.
+// A schedule that is turned on or changed inside its slot also runs at once: whatever does that has to ask first
+// (timing-model.js, inSlotNow).
+//
+// Its "edit" can't change a name: the Scheduler then removes the schedule's switch and its timer, and brings them back only
+// when Home Assistant restarts. So a schedule with a new name is a new schedule, and the old one is deleted.
 
 export const PARKED_DAYS = 365;
 const POLL_MS = 100, WAIT_MS = 5000;
@@ -21,7 +25,7 @@ export class ScheduleError extends Error {
   }
 }
 
-const listAll = (hass) => hass.callWS({ type: "scheduler" });
+export const listAll = (hass) => hass.callWS({ type: "scheduler" });
 const pad = (n) => String(n).padStart(2, "0");
 
 function parkedDate() {
@@ -112,8 +116,51 @@ export async function createSchedule(hass, asked) {
   } catch (err) {
     const left = sent ? await remove(hass, made, mine, want.name) : null;
     if (err instanceof ScheduleError) { err.left = left; throw err; }
-    throw new ScheduleError(err?.body?.message || err?.message || String(err), left);
+    throw new ScheduleError(messageOf(err), left);
   }
+}
+
+const messageOf = (err) => err?.body?.message || err?.message || String(err);
+const listed = (hass, id) => async () => (await listAll(hass)).find((s) => s.schedule_id === id);
+
+/** Turns a schedule on or off, and waits until it is. */
+export async function setEnabled(hass, s, on) {
+  await hass.callService("switch", on ? "turn_on" : "turn_off", { entity_id: s.entity_id });
+  if (!await waitFor(listed(hass, s.schedule_id), (now) => now?.enabled === on)) throw new ScheduleError(`the schedule didn't turn ${on ? "on" : "off"}`);
+}
+
+/** Saves what was asked for in place of the schedule `was`, or as a new one that is on. */
+export async function saveSchedule(hass, was, asked) {
+  if (!was) {
+    const made = await createSchedule(hass, asked);
+    return setEnabled(hass, made, true);
+  }
+  const want = { ...asked, name: asked.name.trim(), tags: was.tags || [] };
+  check(want);
+  if (want.name !== was.name) {
+    const made = await createSchedule(hass, want);
+    try {
+      await deleteSchedule(hass, was);     // before the new one is on, so they are never both on
+    } catch (err) {
+      throw new ScheduleError(messageOf(err), await remove(hass, made));
+    }
+    return was.enabled ? setEnabled(hass, made, true) : undefined;
+  }
+  const { name: _, ...rest } = body(want);
+  await hass.callApi("POST", "scheduler/edit", { schedule_id: was.schedule_id, ...rest, ...present({ start_date: want.start_date, end_date: want.end_date }) });
+  const expected = shape(want, want.slots);
+  if (!await waitFor(listed(hass, was.schedule_id), (s) => s && shape(s, s.timeslots) === expected)) throw new ScheduleError("the schedule that was read back isn't the one that was asked for");
+}
+
+/** Lets a schedule that is off start on `day`. A date that isn't sent is cleared, so its last day is sent again. */
+export async function startOn(hass, s, day) {
+  await hass.callApi("POST", "scheduler/edit", { schedule_id: s.schedule_id, start_date: day, ...present({ end_date: s.end_date }) });
+  if (!await waitFor(listed(hass, s.schedule_id), (now) => now?.start_date === day)) throw new ScheduleError("the schedule didn't change");
+}
+
+export async function deleteSchedule(hass, s) {
+  await hass.callApi("POST", "scheduler/remove", { schedule_id: s.schedule_id });
+  if (!await waitFor(() => listAll(hass), (all) => !all.some((x) => x.schedule_id === s.schedule_id))) throw new ScheduleError("the schedule wasn't deleted");
 }
 
 // Only ever removes the schedule made here: by its id, or by its own tag when it was never found.

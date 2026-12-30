@@ -2,8 +2,8 @@
 // Everything is a suggestion until someone confirms it. What is done is read from Home Assistant each time; only what can't
 // be read there is remembered, by setup_page.py. Adding a room or a device later is done on the same page.
 
-import { PRODUCT, SWITCHER, areaOf, nameOf } from "./discover.js";
-import { GONE, HomeCard, STYLE, el, pick } from "./page.js";
+import { PRODUCT, SWITCHER, areaOf, dayEntities, nameOf } from "./discover.js";
+import { GONE, PAGE_STYLE, Page, el } from "./page.js";
 import { sameName, suggestRoom } from "./rooms.js";
 import { createGroup, hide, ownerOf, putInRoom, removeGroup, roomNamed, schedulesOf, setMembers, update } from "./setup-actions.js";
 
@@ -14,16 +14,13 @@ const NEEDS = [2026, 12];          // Home Assistant's version
 const AC_REST_MS = 60000;          // from off to on again
 const YEAR_MS = 365 * 86400000;
 const SEEN = `${PRODUCT}-setup-step`;
-const VERSION = new URL(import.meta.url).pathname.split("/").at(-2);   // the integration's, which is in the path (__init__.py)
 const PRODUCT_LINK = `/config/integrations/integration/${PRODUCT}`;
 
 const TEXT = {
   he: {
-    title: "הגדרת הבית", menu: "תפריט", steps: "שלבים", next: "הבא", back: "הקודם", loading: "טוען…", retry: "ניסיון נוסף", done: "בוצע",
-    updated: "התוסף עודכן מאז שהדף נפתח.", refresh: "רענון הדף",
+    title: "הגדרת הבית", steps: "שלבים", next: "הבא", back: "הקודם", done: "בוצע",
     short: { check: "בדיקה", devices: "מכשירים", names: "חדרים", acs: "מזגנים", groups: "קבוצות", days: "שבת וחג" },
     long: { check: "בדיקה לפני שמתחילים", devices: "המכשירים שנמצאו", names: "שמות וחדרים", acs: "בדיקת המזגנים", groups: "קבוצות", days: "שבתות וחגים" },
-    lost: "אין חיבור ל-Home Assistant", failed: (why) => `לא הצליח: ${why}`, gone: "לא מחובר", noRoom: "ללא חדר",
     ok: "תקין", bad: "צריך טיפול", unknown: "לא ניתן לבדוק", wait: "בודק…",
     checks: {
       version: ["Home Assistant מעודכן", "צריך גרסה 2026.12 או חדשה יותר.", "לעדכונים"],
@@ -55,7 +52,7 @@ const TEXT = {
     ask: { on: "המזגן נדלק?", temperature: "הטמפרטורה השתנתה?", off: "המזגן כבה?" },
     result: { on: ["נדלק", "לא נדלק"], temperature: ["שינה טמפרטורה", "לא שינה טמפרטורה"], off: ["כבה", "לא כבה"] },
     rest: "מנוחה של דקה לפני הדלקה חוזרת…", acOk: "המזגן עובד", acBad: "המזגן לא עשה את מה שנשלח אליו. בדקו שיש קו ראייה בין ה-Switcher למזגן, ושהשלט שנבחר באפליקציה מתאים.",
-    recheck: "בדיקה מחדש", modes: { cool: "קירור", heat: "חימום", dry: "ייבוש", fan: "מאוורר", auto: "אוטומטי" },
+    recheck: "בדיקה מחדש",
     groupHelp: "קבוצה מדליקה ומכבה כמה מכשירים יחד. תזמון של קבוצה מפעיל את מה שנמצא בה באותו זמן.", roomLights: (r) => `אורות ${r}`, allAcs: "כל המזגנים", create: "יצירה", creating: "יוצר…", skip: "לא צריך",
     skipped: "הצעות שדחיתם", suggestAgain: "להציע שוב", existing: "הקבוצות בבית", suggestions: "הצעות", change: "שינוי לפני יצירה", unplaced: "הקבוצה נוצרה, אבל לא שויכה לחדר.",
     newGroup: "קבוצה חדשה", editGroup: "עריכת הקבוצה", edit: "עריכה", members: "מה יש בקבוצה", others: "אחרים", needed: "צריך שם, ולפחות מכשיר אחד.",
@@ -65,8 +62,7 @@ const TEXT = {
     usedUnknown: "לא ניתן לבדוק אם יש תזמונים שמפעילים אותה.",
     misfits: "קבוצות שלא תואמות את החדר", add: (names) => `להוסיף: ${names}`, takeOut: (names) => `להוציא: ${names}`,
     fit: (n) => (n === 1 ? "עדכון הקבוצה" : `עדכון ${n} קבוצות`), moved: "יש קבוצות שלא תואמות את החדרים.", toGroups: "לקבוצות", emptied: "אף אחת מהמנורות בקבוצה לא נמצאת בחדר הזה.",
-    dayKinds: { auto: "לפי היומן", regular: "יום רגיל", shabbat_eve: "ערב שבת", shabbat: "שבת", holiday_eve: "ערב חג", holiday: "חג" },
-    daysHelp: "הבית יודע מתי שבת, חג וערב חג. כל יום נמשך מחצות עד חצות, ולא לפי זמני הכניסה והיציאה.", today: "היום", tomorrow: "מחר",
+    daysHelp: "הבית יודע מתי שבת, חג וערב חג. כל יום נמשך מחצות עד חצות, ולא לפי זמני הכניסה והיציאה.",
     todayIs: "מה היום הזה", todayHelp: "ליום שהיומן לא מכיר, או לניסיון. הבחירה תקפה עד חצות. אחרי ערב שבת או ערב חג שבחרתם, מחר יהיה שבת או חג.",
     holidays: "החגים בשנה הקרובה", noHolidays: "אין חגים ביומן.", calendar: "ליומן",
     calendarHelp: "אפשר להוסיף, לשנות או למחוק ימים ביומן \"חגים\". כל אירוע ביומן הזה הופך את הימים שלו לחג. אירוע חוזר לא נתמך: מוסיפים כל יום בנפרד.",
@@ -74,11 +70,9 @@ const TEXT = {
     finished: "ההגדרה הושלמה. חזרו לכאן כדי להוסיף מכשיר או חדר.", left: (steps) => `עוד לא הושלם: ${steps}`,
   },
   en: {
-    title: "Home setup", menu: "Menu", steps: "Steps", next: "Next", back: "Back", loading: "Loading…", retry: "Try again", done: "done",
-    updated: "The integration was updated since this page was opened.", refresh: "Refresh",
+    title: "Home setup", steps: "Steps", next: "Next", back: "Back", done: "done",
     short: { check: "Check", devices: "Devices", names: "Rooms", acs: "ACs", groups: "Groups", days: "Shabbat" },
     long: { check: "Before you start", devices: "Devices found", names: "Names and rooms", acs: "Check the ACs", groups: "Groups", days: "Shabbat and holidays" },
-    lost: "No connection to Home Assistant", failed: (why) => `That didn't work: ${why}`, gone: "Not connected", noRoom: "No room",
     ok: "OK", bad: "Needs attention", unknown: "Couldn't be checked", wait: "Checking…",
     checks: {
       version: ["Home Assistant is up to date", "Version 2026.12 or newer is needed.", "Updates"],
@@ -110,7 +104,7 @@ const TEXT = {
     ask: { on: "Did the AC turn on?", temperature: "Did the temperature change?", off: "Did the AC turn off?" },
     result: { on: ["Turned on", "Didn't turn on"], temperature: ["Changed temperature", "Didn't change temperature"], off: ["Turned off", "Didn't turn off"] },
     rest: "One minute of rest before it goes on again…", acOk: "This AC works", acBad: "The AC didn't do what was sent. Check that its Switcher can see it, and that the right remote is chosen in the Switcher app.",
-    recheck: "Check again", modes: { cool: "cooling", heat: "heating", dry: "drying", fan: "fan", auto: "automatic" },
+    recheck: "Check again",
     groupHelp: "A group turns several devices on and off together. Its schedules switch whatever is in it at the time.", roomLights: (r) => `${r} lights`, allAcs: "All ACs", create: "Create", creating: "Creating…", skip: "Not needed",
     skipped: "Suggestions you declined", suggestAgain: "Suggest again", existing: "This home's groups", suggestions: "Suggestions", change: "Change first", unplaced: "The group was created, but not put in the room.",
     newGroup: "New group", editGroup: "Edit the group", edit: "Edit", members: "What's in the group", others: "Others", needed: "It needs a name and at least one device.",
@@ -120,8 +114,7 @@ const TEXT = {
     usedUnknown: "Couldn't check whether schedules switch it.",
     misfits: "Groups that don't match their room", add: (names) => `Add: ${names}`, takeOut: (names) => `Take out: ${names}`,
     fit: (n) => (n === 1 ? "Update the group" : `Update ${n} groups`), moved: "Some groups don't match the rooms.", toGroups: "To the groups", emptied: "None of this group's lights are in this room.",
-    dayKinds: { auto: "By the calendar", regular: "Regular day", shabbat_eve: "Shabbat eve", shabbat: "Shabbat", holiday_eve: "Holiday eve", holiday: "Holiday" },
-    daysHelp: "The home knows when it is Shabbat, a holiday, or the eve of one. A day runs from midnight to midnight, not by candle-lighting times.", today: "Today", tomorrow: "Tomorrow",
+    daysHelp: "The home knows when it is Shabbat, a holiday, or the eve of one. A day runs from midnight to midnight, not by candle-lighting times.",
     todayIs: "What today is", todayHelp: "For a day the calendar doesn't know, or to try something. It lasts until midnight. After an eve that you chose, tomorrow is its Shabbat or holiday.",
     holidays: "Holidays in the coming year", noHolidays: "There are no holidays in the calendar.", calendar: "Open the calendar",
     calendarHelp: "Days can be added, changed and removed in the calendar \"Holidays\". Every event in that calendar makes its days a holiday. Repeating events aren't supported: add each day by itself.",
@@ -130,53 +123,19 @@ const TEXT = {
   },
 };
 
-const LOOK = `${STYLE}
-  :host { min-height: 100%; padding: 0 12px calc(24px + env(safe-area-inset-bottom)); background: var(--primary-background-color); }
-  .page { display: grid; gap: 16px; }
-  header { display: flex; align-items: center; gap: 8px; min-height: 56px; }
-  h1 { margin: 0; font-size: 20px; font-weight: 500; }
-  h2.step { margin: 0; font-size: 18px; color: inherit; outline: none; }
-  h3 { margin: 4px 4px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
-  p { margin: 0; font-size: 14px; line-height: 1.5; }
-  .soft { color: var(--secondary-text-color); font-size: 13px; }
+const LOOK = `${PAGE_STYLE}
   nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
-  button, input, select, a.link { font: inherit; font-size: 15px; min-height: 44px; border-radius: 10px; border: 1px solid var(--divider-color);
-    color: var(--primary-text-color); background: var(--card-background-color); }
-  button { padding: 0 14px; cursor: pointer; }
-  button:disabled { opacity: .55; cursor: default; }
-  button.main { color: var(--text-primary-color, #fff); background: var(--primary-color); border-color: var(--primary-color); }
-  button.menu { min-width: 44px; padding: 0; border: 0; background: none; font-size: 20px; }
-  a.link { display: inline-flex; align-items: center; padding: 0 14px; text-decoration: none; color: var(--primary-color); }
-  input, select { width: 100%; min-width: 0; padding: 0 10px; background: var(--primary-background-color); font-size: 16px; }
-  :focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   nav button { display: grid; gap: 1px; place-content: center; justify-items: center; min-height: 52px; padding: 2px; font-size: 13px; }
   nav button[aria-current] { border-color: var(--primary-color); color: var(--primary-color); font-weight: 600; }
-  nav .mark { height: 14px; font-size: 12px; line-height: 14px; }
-  .row { display: grid; gap: 8px; padding: 12px 14px; }
-  .row + .row { border-top: 1px solid var(--divider-color); }
-  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .line .state { margin-inline-start: auto; }
-  .badge { padding: 1px 8px; border-radius: 10px; font-size: 12px; color: var(--primary-color); border: 1px solid currentColor; }
-  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
-  label { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--secondary-text-color); }
-  label + label { margin-top: 8px; }
-  label.tick { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-size: 15px; color: inherit; cursor: pointer; }
-  .tick input { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
-  .bad { color: var(--error-color, #b42318); }
-  .good { color: var(--success-color, #1b7a3d); }
-  .save { position: sticky; bottom: 0; padding: 8px 0; background: var(--primary-background-color); }
-  .save button, .wide { width: 100%; }
-  .ends { display: flex; justify-content: space-between; gap: 8px; }
-  .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }`;
+  nav .mark { height: 14px; font-size: 12px; line-height: 14px; }`;
 
-const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const NEW = "new:", OTHER = "other", FIT = "fit:";
 const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
-class SetupPage extends HomeCard {
+class SetupPage extends Page {
   static style = LOOK;
+  static text = TEXT;
   drafts = new Map();     // device or suggestion -> { name?, room?, other? }: typed or chosen, not saved yet
-  working = new Set();    // what waits for an answer from Home Assistant
   sent = new Map();       // AC -> the step that was sent, until someone says what it did
   offAt = new Map();      // AC -> when it was turned off here
   form = null;            // the group that is being made or edited: { was?, kind, name, room, members, asking? }
@@ -186,13 +145,9 @@ class SetupPage extends HomeCard {
     super.hass = hass;
   }
 
-  set narrow(narrow) { this._narrow = narrow; if (this._hass) this.draw(); }
-
   connectedCallback() { if (this._hass) { this.askAll(); this.askHolidays(); } }   // it may have been left for Home Assistant's settings, or its calendar
 
   disconnectedCallback() { clearTimeout(this.timer); }
-
-  get t() { return pick(TEXT, this._hass); }
 
   // --- what is known ---
 
@@ -209,7 +164,7 @@ class SetupPage extends HomeCard {
       this.depends = depends;
       first ? this.askAll() : this.ask();
     }
-    const day = this.dayEntities(), days = JSON.stringify([states[day.day_type]?.state, states[day.holidays]]);
+    const day = dayEntities(this._hass), days = JSON.stringify([states[day.day_type]?.state, states[day.holidays]]);
     if (days !== this.days) {
       this.days = days;
       this.askHolidays();
@@ -223,14 +178,8 @@ class SetupPage extends HomeCard {
       .then((backup) => { this.backup = backup; this.draw(); });
   }
 
-  // {translation key: entity ID} of what days.py's entities are here
-  dayEntities() {
-    return Object.fromEntries(Object.values(this._hass.entities).filter((e) => e.platform === PRODUCT && ["day_type", "today", "holidays"].includes(e.translation_key) && this._hass.states[e.entity_id])
-      .map((e) => [e.translation_key, e.entity_id]));
-  }
-
   async askHolidays() {
-    const id = this.dayEntities().holidays, question = this.dayQuestion = (this.dayQuestion || 0) + 1;
+    const id = dayEntities(this._hass).holidays, question = this.dayQuestion = (this.dayQuestion || 0) + 1;
     if (!id) return;
     const [start, end] = [0, YEAR_MS].map((ms) => new Date(Date.now() + ms).toISOString());
     let found = null, problem = null;
@@ -260,26 +209,6 @@ class SetupPage extends HomeCard {
   }
 
   save(what) { return this.ask({ type: `${PRODUCT}/setup/save`, ...what }); }
-
-  why(e) { return this.t.failed(e?.message || e?.body?.message || e?.error || this.t.lost); }
-
-  // Runs one thing at a time per key; what goes wrong is shown where the key is
-  async run(key, work) {
-    if (this.working.has(key)) return;
-    this.working.add(key);
-    this.problems.delete(key);
-    this.draw();
-    try {
-      await work();
-    } catch (e) {
-      this.problems.set(key, this.why(e));
-    }
-    this.working.delete(key);
-    this.draw();
-  }
-
-  // Home Assistant tells the page about a change a moment after it was made
-  async until(seen) { for (let i = 0; i < 30 && !seen(); i++) await wait(100); }
 
   devices() {
     const found = new Map();
@@ -328,7 +257,7 @@ class SetupPage extends HomeCard {
       const all = this.devices();
       return all.length > 0 && all.every((d) => this.known.devices.includes(d.id));
     }
-    if (step === "days") return DAY_KINDS.includes(this._hass.states[this.dayEntities().day_type]?.state);
+    if (step === "days") return DAY_KINDS.includes(this._hass.states[dayEntities(this._hass).day_type]?.state);
     if (!this.items.length) return false;
     if (step === "names") return this.named().every((i) => ownerOf(this._hass, i.id).area) && !this.changes().length;
     if (step === "acs") return this.acs.every((ac) => this.acLook(ac).done);
@@ -578,92 +507,12 @@ class SetupPage extends HomeCard {
 
   // --- drawing ---
 
-  say(text) { this.shadowRoot.querySelector(".said").textContent = text; }
-
-  // Built whole each time, and put on the page only when it differs: Home Assistant sends a new state every few seconds,
-  // and a page that didn't change keeps its taps and its keyboard
-  draw() {
-    const page = this.build(), html = page.outerHTML;
-    if (html === this.shown) return;
-    this.shown = html;
-    const root = this.root;
-    if (!this.shadowRoot.querySelector(".said")) {
-      const said = el("div", { className: "said" });
-      said.setAttribute("role", "status");
-      root.after(said);
-    }
-    const old = this.shadowRoot.activeElement, row = old?.closest("[data-row]")?.dataset.row, caret = old?.selectionStart;
-    root.replaceChildren(page);
-    if (!old) return;
-    const by = (name, value) => value && page.querySelector(`[data-${name}="${CSS.escape(value)}"]`);
-    const same = by("id", old.dataset.id);
-    const next = same && !same.disabled ? same : by("row", row)?.querySelector("button:enabled") || page.querySelector("h2.step");
-    next?.focus({ preventScroll: true });
-    if (next === same && typeof caret === "number") same.setSelectionRange(old.selectionStart, old.selectionEnd);
-  }
-
-  // While someone types: everything that follows from it, but not the field itself
-  typed() {
-    const page = this.build(), active = this.shadowRoot.activeElement;
-    this.shown = page.outerHTML;
-    for (const part of page.querySelectorAll("[data-part]")) {
-      const old = this.root.querySelector(`[data-part="${CSS.escape(part.dataset.part)}"]`);
-      if (old && !old.contains(active) && old.outerHTML !== part.outerHTML) old.replaceWith(part);
-    }
-  }
-
-  button(id, text, onClick, { main, disabled = false, busy } = {}) {
-    const b = el("button", { type: "button", textContent: text, disabled, className: main ? "main" : "" });
-    b.dataset.id = id;
-    if (busy) b.setAttribute("aria-busy", "true");   // not disabled: that would lose the keyboard focus
-    b.addEventListener("click", onClick);
-    return b;
-  }
-
-  // `value` is what is saved and `draft` what was typed: only the first is in the HTML, so typing doesn't redraw the page
-  input(id, value, draft, onInput, more = {}) {
-    const i = el("input", { type: "text", defaultValue: value, value: draft ?? value, autocomplete: "off", maxLength: 60, ...more });
-    i.dataset.id = id;
-    i.addEventListener("input", () => { onInput(i.value); this.typed(); });
-    return i;
-  }
-
-  problem(key) { return this.alert(this.problems.get(key)); }
-
-  alert(text) {
-    if (!text) return [];
-    const p = el("p", { textContent: text });
-    p.setAttribute("role", "alert");
-    return [p];
-  }
-
-  link(href, text) { return el("a", { className: "link", href, textContent: text }); }
-
-  row(id, ...children) {
-    const row = el("div", { className: "row" }, ...children);
-    row.dataset.row = id;
-    return row;
-  }
-
-  section(title, rows) { return el("section", {}, ...(title ? [el("h3", { textContent: title })] : []), el("div", { className: "list" }, ...rows)); }
-
   build() {
-    const t = this.t, page = el("div", { className: "page" }), header = el("header", {});
-    if (this._narrow) {
-      const menu = this.button("menu", "☰", () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
-      menu.className = "menu";
-      menu.setAttribute("aria-label", t.menu);
-      header.append(menu);
-    }
-    header.append(el("h1", { textContent: t.title }));
-    page.append(header);
+    const t = this.t, page = el("div", { className: "page" }, ...this.header(t.title));
     if (!this.known || (!this.step && this.backup === undefined)) {
       const problem = this.problem("known");
       page.append(...(problem.length ? [...problem, this.button("retry", t.retry, () => this.askAll())] : [el("p", { textContent: t.loading })]));
       return page;
-    }
-    if (this.known.version !== VERSION) {
-      page.append(el("div", { className: "line" }, ...this.alert(t.updated), this.button("refresh", t.refresh, () => location.reload(), { main: true })));
     }
     this.step ||= this.firstStep();
     const at = STEPS.indexOf(this.step), blocked = this.step === "check" && !this.devices().length;
@@ -861,13 +710,6 @@ class SetupPage extends HomeCard {
 
   edit(g) { this.open({ was: g, kind: g.kind === "ac_group" ? "ac" : "light", name: g.name, room: this.roomOfGroup(g), members: [...g.members] }); }
 
-  choice(id, label, options, value, onChange) {
-    const select = el("select", {}, ...options.map(([v, text]) => el("option", { value: v, textContent: text, defaultSelected: v === value })));
-    select.dataset.id = id;
-    select.addEventListener("change", () => { onChange(select.value); this.draw(); });
-    return el("label", {}, label, select);
-  }
-
   groupForm() {
     const t = this.t, form = this.form, busy = this.working.has("form"), soft = (text) => el("p", { className: "soft", textContent: text });
     if (form.asking) {
@@ -911,7 +753,7 @@ class SetupPage extends HomeCard {
   }
 
   daysStep() {
-    const t = this.t, ids = this.dayEntities(), { [ids.day_type]: day, [ids.today]: today } = this._hass.states;
+    const t = this.t, ids = dayEntities(this._hass), { [ids.day_type]: day, [ids.today]: today } = this._hass.states;
     const soft = (text) => el("p", { className: "soft", textContent: text });
     const line = (name, state) => el("div", { className: "line" }, el("span", { className: "name", textContent: name }), el("span", { className: "state", textContent: state }));
     const parts = [soft(t.daysHelp)];

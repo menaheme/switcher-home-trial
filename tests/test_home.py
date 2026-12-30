@@ -1,0 +1,293 @@
+"""The home page as a page, and the sheet that a row opens: settings, schedules and last changes (home.js) on made-up homes."""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import browser  # noqa: E402
+import homes  # noqa: E402
+
+PAGE = "switcher-home-trial-home"
+SECONDS = 1000
+NOW = 1804320020     # 2027-03-06 10:00:20 in Jerusalem, in seconds
+
+
+def event(ago, entity_id, state, **context):
+    return {"when": NOW - ago, "entity_id": entity_id, "state": state, **context}
+
+
+BY_HAND = {"context_user_id": "someone"}
+BY_SCHEDULE = {"context_event_type": "call_service", "context_domain": "switch"}
+BY_AUTOMATION = {"context_event_type": "automation_triggered", "context_name": "Evening"}
+
+
+class Home(browser.PageTest):
+    def show(self, home, **more):
+        self.open(home)
+        self.js("more => { FakeHA.days = { '2027-03-06': 'shabbat' }; Object.assign(FakeHA, more); }", more)
+        self.js("tag => FakeHA.mount(tag)", PAGE)
+        self.page.locator(".item").first.wait_for()
+
+    def at(self, data_id):
+        return self.page.locator(f"[data-id='{data_id}']")
+
+    def row(self, key):
+        return self.page.locator(f"[data-row='{key}']")
+
+    @property
+    def sheet(self):
+        return self.page.locator(".sheet")
+
+    def now(self):
+        """What the sheet says that the device is doing"""
+        return self.sheet.locator(".now").inner_text()
+
+    def pressed(self):
+        return self.sheet.locator("[aria-pressed=true]").evaluate_all("all => all.map((b) => b.dataset.id)")
+
+    def degrees(self):
+        return self.sheet.locator(".degrees").inner_text()
+
+    def focused(self):
+        return self.js("tag => { const at = document.querySelector(tag).shadowRoot.activeElement; return at && (at.dataset.id || at.id); }", PAGE)
+
+    def set(self, **states):
+        self.js("s => FakeHA.set(s)", {k.replace("__", "."): v for k, v in states.items()})
+
+    def put(self, entity_id, state, **attributes):
+        """A new state with its attributes, at once"""
+        self.js("""([id, state, more]) => { const now = FakeHA.world.states[id];
+            FakeHA.world = { ...FakeHA.world, states: { ...FakeHA.world.states, [id]: { ...now, state, attributes: { ...now.attributes, ...more } } } }; FakeHA.build(); }""",
+                [entity_id, state, attributes])
+
+    def calls(self):
+        return self.js("() => FakeHA.calls")
+
+    def wait(self, seconds):
+        self.page.clock.run_for(seconds * SECONDS)
+
+    # --- the page ---
+
+    def test_the_summary(self):
+        for language, lights, acs in (("en", "4\nLights on", "1\nACs on"), ("he", "4\nאורות דולקים", "1\nמזגנים פועלים")):
+            with self.subTest(language):
+                home = homes.big(language)
+                self.show(home)
+                tiles = self.page.locator(".tile").evaluate_all("all => all.map((t) => t.innerText)")
+                self.assertEqual(tiles, [lights, acs, home.t("כבוי\nדוד", "Off\nBoiler")])
+                width, screen = self.js("() => [document.documentElement.scrollWidth, innerWidth]")
+                self.assertLessEqual(width, screen)
+                self.shot(f"home-{language}")
+        self.set(light__attic_lamp="unavailable")
+        self.assertEqual(self.page.locator(".tile").last.inner_text(), "1\nלא מחוברים")
+
+    def test_by_type(self):
+        self.show(homes.big("en"))
+        titles = lambda: self.page.locator("h3").all_inner_texts()   # noqa: E731
+        self.assertEqual(titles()[0], "Whole home")
+        self.at("by-type").click()
+        self.assertEqual(titles(), ["Lights", "ACs", "Boiler and plugs", "Shutters"])
+        self.assertEqual(self.page.locator(".item").count(), 10 + 1 + 1 + 8 + 2 + 2 + 1)    # all that is shown by room
+        self.js("tag => { document.querySelector(tag).remove(); FakeHA.mount(tag); }", PAGE)
+        self.assertEqual(titles()[0], "Lights")     # remembered
+        self.at("by-room").click()
+        self.assertEqual(titles()[0], "Whole home")
+
+    # --- the sheet ---
+
+    def test_open_and_close(self):
+        self.show(homes.lights_only("en"))
+        self.at("open-light.study_lamp").click()
+        self.assertEqual((self.sheet.get_attribute("role"), self.sheet.locator("h2").inner_text(), self.focused()), ("dialog", "Lamp", "sheet-title"))
+        self.assertTrue(self.js("tag => document.querySelector(tag).shadowRoot.querySelector('.main').inert", PAGE))    # nothing behind it can be pressed
+        self.page.keyboard.press("Escape")
+        self.assertEqual((self.sheet.count(), self.focused()), (0, "open-light.study_lamp"))
+        self.at("open-light.study_lamp").click()
+        self.page.locator(".back").click(position={"x": 5, "y": 5})
+        self.assertEqual(self.sheet.count(), 0)
+        self.at("open-light.study_lamp").click()
+        self.at("close").click()
+        self.assertEqual((self.sheet.count(), self.calls()), (0, []))      # opening a device doesn't switch it
+
+    def test_a_light(self):
+        self.show(homes.lights_only("en"))
+        self.at("open-light.study_lamp").click()
+        self.assertEqual((self.now(), self.at("off").count()), ("Off", 0))
+        self.at("on").click()
+        self.assertEqual((self.now(), self.calls()), ("Sending…", [["light.turn_on", {"entity_id": "light.study_lamp"}]]))
+        self.set(light__study_lamp="on")
+        self.assertEqual((self.now(), self.at("on").count(), self.at("off").count()), ("On", 0, 1))
+
+    def test_a_device_that_is_gone_closes_it(self):
+        self.show(homes.lights_only("en"))
+        self.at("open-light.study_lamp").click()
+        self.js("() => { FakeHA.put('entities', 'light.study_lamp', null); }")
+        self.wait(1)
+        self.assertEqual(self.sheet.count(), 0)
+        self.assertFalse(self.js("tag => document.querySelector(tag).shadowRoot.querySelector('.main').inert", PAGE))
+
+    def test_an_ac(self):
+        for language in ("he", "en"):
+            with self.subTest(language):
+                home = homes.big(language)
+                self.show(home)
+                self.at("open-climate.cellar_ac").click()
+                self.assertEqual((self.pressed(), self.degrees()), (["mode-cool", "fan-low"], "23°"))    # what it does now
+                self.shot(f"home-ac-{language}")
+        self.at("mode-heat").click()
+        self.at("warmer").click()
+        self.at("fan-high").click()
+        self.assertEqual((self.pressed(), self.degrees(), self.calls()), (["mode-heat", "fan-high"], "24°", []))    # nothing is sent before the button
+        self.at("send").click()
+        self.assertEqual(self.calls(), [["switcher_home_trial.turn_on_with", {"entity_id": "switch.cellar_ac", "mode": "heat", "temperature": 24, "fan": "high"}]])
+        self.assertEqual((self.now(), self.pressed(), self.degrees()), ("Sending…", ["mode-heat", "fan-high"], "24°"))
+        self.put("climate.cellar_ac", "heat", temperature=23)
+        self.assertEqual(self.now(), "Sending…")      # not all of it yet
+        self.put("climate.cellar_ac", "heat", temperature=24, fan_mode="high")
+        self.assertEqual(self.now(), "On · heating 24° · room 26°")
+        self.put("climate.cellar_ac", "cool", temperature=23, fan_mode="low")     # a Breeze says the old state again for a moment
+        self.assertEqual(self.now(), "On · heating 24° · room 26°")
+        self.wait(11)
+        self.assertEqual(self.now(), "On · cooling 23° · room 26°")               # and if it stays, it is so
+
+    def test_modes_without_a_temperature(self):
+        self.show(homes.big("en"))
+        self.at("open-climate.cellar_ac").click()
+        self.at("mode-dry").click()
+        self.assertEqual((self.row("temperature").count(), self.pressed()), (0, ["mode-dry", "fan-auto"]))
+        self.at("send").click()
+        self.assertEqual(self.calls(), [["switcher_home_trial.turn_on_with", {"entity_id": "switch.cellar_ac", "mode": "dry", "fan": "auto"}]])
+
+    def test_the_ends_of_the_temperature(self):
+        self.show(homes.big("en"))
+        self.put("climate.cellar_ac", "cool", temperature=29)
+        self.at("open-climate.cellar_ac").click()
+        self.at("warmer").click()
+        self.assertEqual((self.degrees(), self.at("warmer").is_disabled(), self.at("colder").is_enabled()), ("30°", True, True))
+
+    def test_an_ac_that_is_off_turns_on_as_set_for_it(self):
+        self.show(homes.big("en"))
+        self.at("open-climate.attic_ac").click()
+        self.assertEqual((self.now(), self.pressed(), self.degrees(), self.at("off").count()), ("Off · room 26°", ["mode-cool", "fan-auto"], "24°", 0))
+        self.at("send").click()
+        self.assertEqual(self.calls(), [["switch.turn_on", {"entity_id": "switch.attic_ac"}]])
+
+    def test_what_was_chosen_stays_when_it_fails(self):
+        self.show(homes.big("en"), faults={"service": "x"})
+        self.at("open-climate.attic_ac").click()
+        self.at("mode-heat").click()
+        self.at("send").click()
+        self.assertEqual((self.sheet.locator("[role=alert]").inner_text(), self.pressed()), ("The command failed", ["mode-heat", "fan-auto"]))
+        self.js("() => { delete FakeHA.faults.service; }")
+        self.at("send").click()
+        self.wait(21)
+        self.assertEqual((self.sheet.locator("[role=alert]").inner_text(), self.pressed()), ("No response", ["mode-heat", "fan-auto"]))
+
+    def test_a_group_of_acs(self):
+        self.show(homes.big("en"))
+        self.at("open-switch.upper_acs").click()
+        self.assertEqual(self.now(), "1 of 3")
+        inside = self.sheet.locator(".item").evaluate_all("all => all.map((r) => r.dataset.row)")
+        self.assertEqual(sorted(inside), ["in-climate.attic_ac", "in-climate.cellar_ac", "in-climate.garden_ac"])
+        self.at("mode-cool").click()
+        self.at("send").click()
+        self.assertEqual(self.calls()[-1][0], "switcher_home_trial.turn_on_with")
+        self.assertEqual(self.calls()[-1][1]["entity_id"], "switch.upper_acs")
+        for ac in ("attic", "cellar", "garden"):
+            self.assertEqual(self.now(), "Sending…")
+            self.put(f"climate.{ac}_ac", "cool", temperature=self.calls()[-1][1]["temperature"])
+        self.assertEqual(self.now(), "On")
+        self.at("in-climate.garden_ac").click()     # one of them
+        self.assertEqual(self.calls()[-1], ["switch.turn_off", {"entity_id": "switch.garden_ac"}])
+        self.at("in-open-climate.garden_ac").click()
+        self.assertEqual(self.sheet.locator("h2").inner_text(), "Garden AC")
+        self.at("close").click()
+        self.assertEqual(self.focused(), "open-switch.upper_acs")
+
+    def test_a_group_that_is_off_turns_each_on_as_set_for_it(self):
+        self.show(homes.big("en"))
+        self.at("open-switch.lower_acs").click()
+        self.assertEqual((self.pressed(), self.degrees()), ([], "–"))
+        self.assertIn("Each AC turns on as set for it", self.sheet.inner_text())
+        self.at("send").click()
+        self.assertEqual(self.calls(), [["switch.turn_on", {"entity_id": "switch.lower_acs"}]])
+
+    def test_an_ac_that_is_not_set_up(self):
+        for admin in (True, False):
+            with self.subTest(admin):
+                self.open(homes.big("en"))
+                self.js("admin => { FakeHA.start({ ...FakeHA.world, user: { is_admin: admin } }); }", admin)
+                self.js("tag => FakeHA.mount(tag)", PAGE)
+                self.at("open-climate.study_ac").click()
+                self.assertEqual((self.at("send").count(), self.sheet.locator("a[href='/switcher-home-setup']").count()), (0, int(admin)))
+
+    def test_the_boiler(self):
+        self.show(homes.big("en"))
+        self.at("open-switch.heater").click()
+        self.assertIn("Turns off by itself after 60 minutes", self.sheet.inner_text())
+        self.at("on").click()
+        self.assertEqual(self.calls(), [["switch.turn_on", {"entity_id": "switch.heater_timed"}]])
+        self.set(switch__heater="on", sensor__heater_power="2400", sensor__heater_off_at="2027-03-06T08:45:00+00:00")
+        self.assertEqual(self.now(), "On · 2,400 W · 45 min left")
+        self.assertIn("Turns off at 10:45", self.sheet.inner_text())
+        self.assertEqual(self.page.locator(".tile").last.inner_text(), "45 min left\nBoiler")
+        self.wait(120)
+        self.assertEqual(self.now(), "On · 2,400 W · 43 min left")
+        self.shot("home-boiler-en")
+
+    def test_a_shutter(self):
+        self.show(homes.big("en"))
+        self.at("open-cover.shade").click()
+        self.at("up").click()
+        self.assertEqual(self.now(), "Sending…")
+        self.at("stop").click()
+        self.assertEqual(self.now(), "Closed")
+        self.at("down").click()
+        self.assertEqual(self.calls(), [[f"cover.{x}_cover", {"entity_id": "cover.shade"}] for x in ("open", "stop", "close")])
+
+    def test_its_schedules(self):
+        self.show(homes.big("en"))
+        self.js("all => FakeHA.seed(all)", [
+            {"name": n, "enabled": on, "timeslots": [{"start": "12:00:00", "actions": [{"service": "switch.turn_on", "entity_id": e}]}]}
+            for n, e, on in (("Its own", "switch.attic_ac", True), ("Of its group", "switch.upper_acs", False), ("Another", "switch.lower_acs", True))])
+        self.wait(1)
+        self.at("open-climate.attic_ac").click()
+        self.assertEqual(self.sheet.locator("[data-row^='schedule-']").all_inner_texts(), ["Its own\nNext: Today at 12:00", "Of its group\nThis schedule is off"])
+        self.assertEqual(self.sheet.locator("a[href='/switcher-home-timings']").count(), 1)
+
+    def test_its_last_changes(self):
+        log = [event(90000, "switch.cellar_ac", "on", **BY_SCHEDULE), event(89996, "climate.cellar_ac", "cool"), event(3600, "climate.cellar_ac", "off"),
+               event(600, "climate.cellar_ac", "cool", **BY_HAND)]
+        for language, texts in (("en", ("On · cooling\nToday at 09:50 · By hand in HA", "Off\nToday at 09:00 · Not from HA: app, remote or by hand",
+                                        "On · cooling\nFriday at 09:00 · A schedule or an automation")),
+                                ("he", ("פועל · קירור\nהיום ב-09:50 · ידני מ-HA", "כבוי\nהיום ב-09:00 · לא מ-HA: אפליקציה, שלט או ביד",
+                                        "פועל · קירור\nיום שישי ב-09:00 · תזמון או אוטומציה"))):
+            with self.subTest(language):
+                self.show(homes.big(language), logbook=log)
+                self.at("open-climate.cellar_ac").click()
+                self.row(f"change-{(NOW - 600) * 1000}").wait_for()
+                self.assertEqual(tuple(self.sheet.locator("[data-row^='change-']").all_inner_texts()), texts)
+                self.shot(f"home-changes-{language}")
+
+    def test_without_the_logbook(self):
+        home = homes.one_light("en")
+        home.config["components"].remove("logbook")
+        self.show(home)
+        self.at("open-light.study_lamp").click()
+        self.wait(1)
+        self.assertNotIn("Last changes", self.sheet.inner_text())
+        self.assertEqual(self.js("() => FakeHA.asked.filter((m) => m.type.startsWith('logbook')).length"), 0)
+
+    def test_what_a_change_is(self):
+        self.open(homes.one_light("en"))
+        changes = lambda *events: [(c["state"], *c["source"]) for c in self.js("([e, id]) => P.changesOf(e, id)", [events, "light.a"])]   # noqa: E731
+        self.assertEqual(changes(event(9, "light.a", "on", **BY_AUTOMATION)), [("on", "automation", "Evening")])
+        self.assertEqual(changes(event(90, "light.a", "on"), event(60, "light.a", "unavailable"), event(30, "light.a", "on")), [("on", "outside")])   # it was only disconnected
+        self.assertEqual(changes(event(90, "light.a", "on"), event(60, "light.a", "off"), event(55, "light.a", "on")), [("on", "outside")])   # a flicker
+        self.assertEqual(changes(event(90, "light.b", "on", **BY_HAND), event(30, "light.a", "on")), [("on", "outside")])     # too long after the command
+        self.assertEqual(changes(event(33, "light.b", "off", **BY_HAND), event(30, "light.a", "on")), [("on", "outside")])    # another command
+
+
+if __name__ == "__main__":
+    unittest.main()
