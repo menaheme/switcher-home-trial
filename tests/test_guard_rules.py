@@ -196,5 +196,29 @@ class Due(unittest.TestCase):
         self.assertEqual(self.due("2027-03-02T07:59", "2027-03-02T08:00", schedule("Dim", ("08:00", "light.toggle", "light.a"))), {})
 
 
+class Upcoming(unittest.TestCase):
+    """When each device is switched next: what someone who asks is told."""
+
+    def upcoming(self, now, *schedules):
+        found, puzzling = G.upcoming(NOTHING, local(now), ZONE, sun, schedules, IDS, lambda e: GROUPS.get(e, [e]))
+        return {device: {"on" if on else "off": w.since.astimezone(ZONE).strftime("%m-%d %H:%M") for on, w in turns.items()} for device, turns in found.items()}, puzzling
+
+    def test_the_next_on_and_the_next_off(self):
+        both = schedule("Both", ("08:00", "light.turn_on", "light.all"), ("09:00", "light.turn_off", "light.a"))
+        self.assertEqual(self.upcoming("2027-03-02T08:30", both), ({"light.a": {"on": "03-03 08:00", "off": "03-02 09:00"}, "light.b": {"on": "03-03 08:00"}}, {}))
+
+    def test_on_the_next_day_of_its_kind(self):
+        self.assertEqual(self.upcoming("2027-03-02T08:30", SHABBAT_LIGHT)[0], {"light.a": {"on": "03-05 17:30", "off": "03-05 23:00"}})
+        self.assertEqual(self.upcoming(f"{FRIDAY}T23:30", SHABBAT_LIGHT)[0], {"light.a": {"on": "03-06 08:00", "off": "03-12 23:00"}})
+
+    def test_one_weekday_that_was_just_now(self):
+        weekly = schedule("Weekly", ("08:00", "light.turn_on", "light.a"), weekdays=["tue"])
+        self.assertEqual(self.upcoming("2027-03-02T08:00", weekly)[0], {"light.a": {"on": "03-09 08:00"}})
+
+    def test_off_and_not_understood(self):
+        self.assertEqual(self.upcoming("2027-03-02T07:00", {**SHABBAT_LIGHT, "enabled": False}), ({}, {}))
+        self.assertEqual(self.upcoming("2027-03-02T07:00", schedule("Dim", ("08:00", "light.toggle", "light.a"))), ({}, {"light.a": ["Dim"]}))
+
+
 if __name__ == "__main__":
     unittest.main()

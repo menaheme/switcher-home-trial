@@ -446,6 +446,23 @@ class Setup(browser.PageTest):
     def care(self, home, code="", **props):
         self.show(home, "care", before=f"const {{ guard, updates, phones, alerts }} = FakeHA.care; {code}", **props)
 
+    def test_what_home_assistants_assistant_does_not_get(self):
+        for language, says in (("en", "directly, without the boiler's timer"), ("he", "בלי הטיימר של הדוד")):
+            with self.subTest(language):
+                home = homes.big(language)
+                self.care(home)
+                self.assertIn(says, self.row("voice-hide").inner_text())
+                self.shot(f"setup-voice-{language}")
+                self.fits()
+                self.assertEqual(self.asked("expose_entity"), [])       # only after someone confirms
+                self.tap("voice-hide")
+                self.page.locator("[data-row='voice-hide'] .good").wait_for()
+                (hidden,) = self.asked("expose_entity")
+                self.assertEqual((hidden["assistants"], hidden["should_expose"]), (["conversation"], False))
+                kinds = {i.split(".")[0] for i in hidden["entity_ids"]}
+                self.assertEqual(kinds, {"climate", "switch"})
+                self.assertFalse([i for i in hidden["entity_ids"] if home.entities[i]["platform"] == homes.PRODUCT])
+
     def test_who_is_told(self):
         self.care(homes.lights_only("en"), "phones.there.push({ service: 'mobile_app_hall', name: 'Hall phone' }); phones.chosen = ['mobile_app_old_one']; FakeHA.notSent = ['mobile_app_hall'];")
         self.assertNotIn("care", self.done())          # the only one chosen is no longer there

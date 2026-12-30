@@ -82,6 +82,9 @@
     },
     "calendar": {
       "holidays": { "name": "Holidays" }
+    },
+    "conversation": {
+      "voice": { "name": "Switcher home" }
     }
   },
   "device": {

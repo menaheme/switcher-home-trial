@@ -11,7 +11,7 @@ window.FakeHA = (() => {
   const F = { calls: [], ran: [], logbook: [], days: {}, listeners: new Set(), cards: [], schedules: [], tags: {}, faults: {}, lag: 150, nextId: 1,
     version: "www", backup: "daily", also: [], known: { devices: [], skipped: [], live: [], checked: {}, unusable: {}, without_codes: [] }, flows: {},
     care: { guard: { choice: "watch", on_duty: false, start: null, end: null, kept: [], warnings: [], found: [] }, phones: { there: [{ service: "mobile_app_kitchen", name: "Kitchen tablet" }], chosen: [] },
-      updates: { choice: "tell", waiting: [], why: null, current: null, log: [] }, alerts: { open: [], told: [] } }, notSent: [],
+      updates: { choice: "tell", waiting: [], why: null, current: null, log: [] }, alerts: { open: [], told: [] } }, notSent: [], answers: [],
     holidays: [["Passover", "2027-04-22", "2027-04-23"], ["Rosh Hashana", "2027-10-02", "2027-10-04"]].map(([summary, start, end]) => ({ summary, start: { date: start }, end: { date: end } })) };
   const copy = (x) => JSON.parse(JSON.stringify(x));
   const later = (ms, f) => setTimeout(f, ms);
@@ -172,6 +172,15 @@ window.FakeHA = (() => {
         F.put("entities", entity_id, hidden_by === undefined ? change : { ...change, hidden: !!hidden_by });
         if (change.name) rename(entity_id, change.name);
         return Promise.resolve({});
+      }
+      case "homeassistant/expose_entity":
+        for (const id of data.entity_ids) w.entities[id].options = { conversation: { should_expose: data.should_expose } };
+        return Promise.resolve({ changed_entity_ids: data.entity_ids });
+      case "conversation/process": {
+        const said = F.answers.shift();       // [what is answered, whether it is a question]; null: no answer
+        if (said === null) return new Promise(() => {});
+        return new Promise((done) => later(F.lag, () => done({ conversation_id: data.conversation_id || `talk_${F.nextId++}`, continue_conversation: !!said[1],
+          response: { response_type: "action_done", speech: { plain: { speech: said[0] } } } })));
       }
       case "config/entity_registry/list": return Promise.resolve(Object.values(w.entities));
       case "switcher_home_trial/setup/save":

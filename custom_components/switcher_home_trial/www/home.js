@@ -7,6 +7,7 @@
 import { PRODUCT, SWITCHER } from "./discover.js";
 import { GONE, el } from "./page.js";
 import { KIND_ICON, LIVE_STYLE, LivePage, withLive } from "./live.js";
+import { TALK_LOOK, TALK_TEXT, withTalk } from "./talk.js";
 import { entitiesOf, nowAt } from "./timing-model.js";
 
 const WAIT_MS = { ac: 20000, ac_group: 20000, other: 10000 };   // how long a device may take to report the new state
@@ -19,6 +20,7 @@ const REMEMBERED = "switcher-home-trial-by";
 
 const TEXT = withLive({
   he: {
+    ...TALK_TEXT.he,
     title: "הבית", all: "כל הבית", on: "פועל", off: "כבוי", open: "פתוח", closed: "סגור", some: (n, all) => `${n} מתוך ${all}`, notSet: "עוד לא הוגדר", busy: "שולח…",
     noAnswer: "אין תגובה", rejected: "הפקודה נכשלה", empty: "לא נמצאו מכשירי Switcher", by: { room: "לפי חדר", type: "לפי סוג" },
     types: { lights: "אורות", acs: "מזגנים", power: "דוד ושקעים", covers: "תריסים" }, lightsOn: "אורות דולקים", acsOn: "מזגנים פועלים", lost: "לא מחוברים",
@@ -31,6 +33,7 @@ const TEXT = withLive({
     source: { hand: "ידני מ-HA", automation: (name) => `אוטומציה${name ? `: ${name}` : ""}`, ha: "תזמון או אוטומציה", outside: "לא מ-HA: אפליקציה, שלט או ביד" },
   },
   en: {
+    ...TALK_TEXT.en,
     title: "Home", all: "Whole home", on: "On", off: "Off", open: "Open", closed: "Closed", some: (n, all) => `${n} of ${all}`, notSet: "Not set up yet", busy: "Sending…",
     noAnswer: "No response", rejected: "The command failed", empty: "No Switcher devices found", by: { room: "By room", type: "By type" },
     types: { lights: "Lights", acs: "ACs", power: "Boiler and plugs", covers: "Shutters" }, lightsOn: "Lights on", acsOn: "ACs on", lost: "Not connected",
@@ -44,7 +47,7 @@ const TEXT = withLive({
   },
 });
 
-const LOOK = `${LIVE_STYLE}
+const LOOK = `${LIVE_STYLE}${TALK_LOOK}
   .open { align-items: center; }
   .texts .state { flex: initial; font-size: 14px; }
   [data-on="true"] .state { color: var(--primary-color); font-weight: 600; }
@@ -62,7 +65,7 @@ const LOOK = `${LIVE_STYLE}
 
 const isOn = (state) => !GONE.includes(state) && state !== "off" && state !== "closed";
 
-class Devices extends LivePage {
+class Devices extends withTalk(LivePage) {
   static text = TEXT;
   pending = new Map();    // item ID -> { on, settings?, timer } while a command is on its way
   held = new Map();       // climate ID -> { state, timer }: what an AC just reached
@@ -71,7 +74,7 @@ class Devices extends LivePage {
 
   connectedCallback() {
     super.connectedCallback();
-    this.onkeydown = (e) => { if (e.key === "Escape" && this.sheet) { e.stopPropagation(); this.close(); } };
+    this.onkeydown = (e) => { if (e.key === "Escape" && (this.sheet || this.talk)) { e.stopPropagation(); this.talk ? this.endTalk() : this.close(); } };
   }
 
   disconnectedCallback() {
@@ -79,11 +82,11 @@ class Devices extends LivePage {
     for (const { timer } of [...this.pending.values(), ...this.held.values()]) clearTimeout(timer);
     this.pending.clear();
     this.held.clear();
-    this.sheet = null;
+    this.sheet = this.talk = null;
   }
 
   watched() {
-    return [this.home.season, ...this.items.flatMap((i) => [i.id, i.entity, ...(i.members || []), ...Object.values(this.extras.get(i.id) || {})])].filter(Boolean);
+    return [this.home.season, this.assistant, ...this.items.flatMap((i) => [i.id, i.entity, ...(i.members || []), ...Object.values(this.extras.get(i.id) || {})])].filter(Boolean);
   }
 
   settle() {
@@ -209,8 +212,9 @@ class Devices extends LivePage {
     const main = el("div", { className: "page main" }, ...(whole ? [...this.header(t.title), ...this.summary(), ...this.guardLine()] : []), ...(season ? [this.seasonRow(season)] : []),
       ...(whole && this.items.length ? [el("div", { className: "chips" }, ...["room", "type"].map((by) => this.chip(`by-${by}`, t.by[by], this.by === by, () => { this.by = by; this.draw(); })))] : []),
       ...(this.items.length ? parts.filter(([, items]) => items.length).map(([name, items]) => this.section(name, items.map((i) => this.device(i)))) : [el("p", { textContent: t.empty })]));
-    main.inert = !!item;
-    return el("div", {}, main, ...(item ? this.dialog(item) : []));
+    if (whole) main.querySelector("header").append(...this.talkButton());
+    main.inert = !!(item || this.talk);
+    return el("div", {}, main, ...(this.talk ? this.talkSheet() : item ? this.dialog(item) : []));
   }
 
   summary() {
@@ -263,18 +267,23 @@ class Devices extends LivePage {
 
   dialog(item) {
     const t = this.t, s = this.stateOf(item), busy = this.pending.has(item.id), problem = !busy && this.problems.get(item.id);
-    const back = el("div", { className: "back" }), close = this.button("close", "✕", () => this.close());
-    back.addEventListener("click", () => this.close());
-    close.setAttribute("aria-label", t.close);
-    const title = el("h2", { className: "step", id: "sheet-title", textContent: item.name, tabIndex: -1 });
-    const sheet = el("div", { className: "sheet" }, el("div", { className: "top" }, title, close),
-      el("p", { className: "now", textContent: busy ? t.busy : s.text }), ...this.alert(problem), ...this.controls(item, s, busy),
+    const parts = this.panel(item.name, () => this.close(), el("p", { className: "now", textContent: busy ? t.busy : s.text }), ...this.alert(problem), ...this.controls(item, s, busy),
       ...this.about(item), ...this.members(item), ...this.itsSchedules(item), ...this.itsChanges(item));
+    parts[1].dataset.kind = item.kind;
+    return parts;
+  }
+
+  // [what covers the page, what is in front of it]
+  panel(name, onClose, ...children) {
+    const back = el("div", { className: "back" }), close = this.button("close", "✕", onClose);
+    back.addEventListener("click", onClose);
+    close.setAttribute("aria-label", this.t.close);
+    const title = el("h2", { className: "step", id: "sheet-title", textContent: name, tabIndex: -1 });
+    const sheet = el("div", { className: "sheet" }, el("div", { className: "top" }, title, close), ...children);
     sheet.setAttribute("role", "dialog");
     sheet.setAttribute("aria-modal", "true");
     sheet.setAttribute("aria-labelledby", "sheet-title");
     sheet.dataset.scroll = "sheet";
-    sheet.dataset.kind = item.kind;
     return [back, sheet];
   }
 

@@ -20,7 +20,7 @@ from .const import DOMAIN, HAS_SETTINGS, SERVICE_TURN_ON_WITH
 from .days import Days, async_forget as async_forget_days
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.CONVERSATION, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 SERVED = f"{DOMAIN}_served"
 
 

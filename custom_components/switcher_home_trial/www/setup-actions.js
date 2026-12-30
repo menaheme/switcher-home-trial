@@ -59,6 +59,12 @@ async function fill(hass, path, handler, answers, choice) {
 const entities = (hass) => hass.callWS({ type: "config/entity_registry/list" });
 const acGroup = (hass, what) => hass.callWS({ type: `${PRODUCT}/setup/group`, ...what });
 
+// What Home Assistant's own voice assistant doesn't get. An entity that was never asked about is one it gets
+export const hiddenFromVoice = async (hass) => (await entities(hass)).filter((e) => e.options?.conversation?.should_expose === false).map((e) => e.entity_id);
+
+export const hideFromVoice = (hass, ids) =>
+  hass.callWS({ type: "homeassistant/expose_entity", assistants: ["conversation"], entity_ids: ids, should_expose: false });
+
 async function helperOf(hass, id) {
   const entry = (await entities(hass)).find((e) => e.entity_id === id)?.config_entry_id;
   if (!entry) throw new Error(`${id} isn't a helper`);   // made in configuration files, and can only be changed there

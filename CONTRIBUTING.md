@@ -58,6 +58,8 @@ In `custom_components/switcher_home_trial/`:
   - `watches.py`: devices that aren't connected, timings that weren't carried out, and backups. `alerts.py`: sends to the phones, and
     waits when it must. `texts.py`: the words of every alert.
   - `updates.py`: installs updates at night. `update_rules.py`: which, and on which nights.
+- `conversation.py`: speaking to the home, as a conversation agent of Home Assistant's Assist. `voice_home.py`: the devices, rooms and
+  names that can be said. `voice_rules.py`: what a sentence asks for. `voice_texts.py`: what is answered.
 - `diagnostics.py`: the file for asking for help. Only what is listed there gets in.
 - `config_flow.py`: adding it asks nothing; its options set an AC's "on" and a boiler's time, add, replace or remove an AC group, and hide
   linked wall switches.
@@ -69,6 +71,7 @@ In `custom_components/switcher_home_trial/`:
 - `www/timing-model.js`: what a schedule means: its days, its next run, and the form that edits it.
 - `www/page.js`: what the pages share: their look, and drawing them again when Home Assistant changes. `www/live.js`: what the home and
   timings pages both follow.
-- `www/home.js`: the home page. `www/timings.js`: the timings page. `www/home-cards.js`: both as cards for a dashboard.
-- `www/setup.js`: the setup page's nine steps; the last, looking after the home, is in `www/setup-care.js`. `www/setup-actions.js`: what it changes in Home Assistant. `www/rooms.js`: suggests a room
+- `www/home.js`: the home page. `www/talk.js`: speaking to the home from it. `www/timings.js`: the timings page. `www/home-cards.js`: both as cards for a dashboard.
+- `www/setup.js`: the setup page's nine steps; the last, looking after the home, is in `www/setup-care.js`, with `www/setup-voice.js` for what
+  Home Assistant's own assistant gets. `www/setup-actions.js`: what it changes in Home Assistant. `www/rooms.js`: suggests a room
   from a device's name.

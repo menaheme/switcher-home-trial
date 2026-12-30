@@ -1,4 +1,4 @@
-"""Tries the ACs, the boiler, the lamps, schedules, the guard and updates in a running, new test Home Assistant that has the made-up Switcher (pack.py) and the
+"""Tries the ACs, the boiler, the lamps, speaking, schedules, the guard and updates in a running, new test Home Assistant that has the made-up Switcher (pack.py) and the
 Scheduler component. Run it inside Home Assistant's container:
 
     docker exec -i <container> python3 - < test_ha/try_home.py
@@ -220,6 +220,7 @@ async def main():
         await acs.codes("an AC after that", "switch.turn_off", acs.switch["FUJI7001"], {"FUJI7001": "off"})
         await rooms_and_names(ha)
         await not_for_others(ha)
+        await speaking(ha, acs)
         await phone(ha)
         await updates(ha)
         await daytime(ha)
@@ -555,15 +556,21 @@ async def rooms_and_names(ha):
     check("with its entity", await group(), None)
 
 
+async def someone(ha, name, group):
+    """Another user, of this group, logged in"""
+    client, password = BASE + "/", secrets.token_urlsafe(18)
+    user = (await ha.ws(type="config/auth/create", name=name, group_ids=[group]))["user"]
+    await ha.ws(type="config/auth_provider/homeassistant/create", user_id=user["id"], username=name, password=password)
+    step = await ha.http("/auth/login_flow", {"client_id": client, "handler": ["homeassistant", None], "redirect_uri": client})
+    step = await ha.http(f"/auth/login_flow/{step['flow_id']}", {"client_id": client, "username": name, "password": password})
+    other = HomeAssistant(ha.session)
+    other.token = (await other.http("/auth/token", {"client_id": client, "grant_type": "authorization_code", "code": step["result"]}, form=True))["access_token"]
+    return other
+
+
 async def not_for_others(ha):
     """Someone who isn't an administrator has the home and timings pages, and gets none of the setup page's commands."""
-    client, password = BASE + "/", secrets.token_urlsafe(18)
-    user = (await ha.ws(type="config/auth/create", name="Guest", group_ids=["system-users"]))["user"]
-    await ha.ws(type="config/auth_provider/homeassistant/create", user_id=user["id"], username="guest", password=password)
-    step = await ha.http("/auth/login_flow", {"client_id": client, "handler": ["homeassistant", None], "redirect_uri": client})
-    step = await ha.http(f"/auth/login_flow/{step['flow_id']}", {"client_id": client, "username": "guest", "password": password})
-    guest = HomeAssistant(ha.session)
-    guest.token = (await guest.http("/auth/token", {"client_id": client, "grant_type": "authorization_code", "code": step["result"]}, form=True))["access_token"]
+    guest = await someone(ha, "guest", "system-users")
     check("the guest is let in", (await guest.ws(type="auth/current_user")).get("is_admin"), False)
     for command, data in (("get", {}), ("save", {"devices": []}), ("flash", {"entity_id": await light_of(ha, LAMP)}), ("group", {"entity_id": []})):
         check(f"but not to {command}", (await guest.ws(type=f"{SETUP}/{command}", **data)).get("error"), "Unauthorized")
@@ -577,6 +584,66 @@ async def not_for_others(ha):
           {"cool": (16, 30), "dry": (None, None)})
     check("each AC and no group", len(known["acs"]), len(USABLE))
     check("the coming days", ({"shabbat_eve", "shabbat", "holiday_eve", "holiday"} >= set(known["days"].values()), len(known["days"]) > 100), (True, True))
+
+
+async def say(ha, text, conversation=None):
+    """As the home page sends it (talk.js): what is answered, whether that is a question, and the conversation's ID"""
+    agent = next(e for e in (await ha.ws(type="get_states")) if e["entity_id"].startswith("conversation.") and e["entity_id"] != "conversation.home_assistant")["entity_id"]
+    answer = await ha.ws(type="conversation/process", text=text, language="he", agent_id=agent, **({"conversation_id": conversation} if conversation else {}))
+    if "error" in answer:
+        return answer["error"], None, None
+    return answer["response"]["speech"].get("plain", {}).get("speech"), answer["continue_conversation"], answer["conversation_id"]
+
+
+async def speaking(ha, acs):
+    """Whole sentences, up to what the made-up devices received. What sentences mean is tested without Home Assistant (test_voice_rules.py)."""
+    light, ac = await light_of(ha, "fa0005"), acs.climate["ELEC7001"]
+    lamp, its_name = [(await ha.state(i))["attributes"]["friendly_name"] for i in (light, ac)]
+
+    async def did(what, text, want, answer, who=ha):
+        before = len(log())
+        said, _, _ = await say(who, text)
+        await asyncio.sleep(1.5)
+        check(f"said: {what}", [(e["id"], e.get("state") or e.get("value"), *([e["seconds"]] if "seconds" in e else [])) for e in log()[before:]], want)
+        check(f"said: {what}: the answer", bool(said and answer in said) or said, True)
+
+    async def ac_did(what, text, name, conversation=None):
+        before = len(acs.received())
+        said, question, talk = await say(ha, text, conversation)
+        await asyncio.sleep(1.5)
+        got = [(remote, name in {re.sub("^on_", "", key) for key in keys}) for remote, keys in acs.received()[before:]]
+        check(f"said: {what}", set(got), {("ELEC7001", True)} if name else set())
+        return said, question, talk
+
+    await did("a light on", f"תדליק את {lamp}", [("fa0005", "01")], "הדלקתי")
+    check("it is on", (await ha.state(light))["state"], "on")
+    await did("which are on", "אילו אורות דולקים?", [], lamp)
+    await did("a light off", f"תכבה את {lamp}", [("fa0005", "00")], "כיביתי")
+    said, _, _ = await ac_did("an AC with settings", f"{its_name} על 22 חימום מאוורר חלש", "ah22_f1")
+    check("the answer has what was set", "22°" in (said or "") or said, True)
+    await ac_did("the AC off", f"תכבה את {its_name}", "off")
+    _, question, talk = await ac_did("an AC, but not which", "תדליק את המזגן", None)
+    check("it asks which", question, True)
+    said, question, _ = await ac_did("the answer to its question, as set for that AC", its_name, "ah21_f1", talk)
+    check("that ends the question", (question, "הדלקתי" in (said or "") or said), (False, True))
+    await ac_did("and off", f"תכבה את {its_name}", "off")
+    await did("the boiler for half an hour", "תדליק את הדוד לחצי שעה", [(BOILER, "on", 1800)], "הדלקתי")
+    await did("when it goes off", "מתי הדוד נכבה?", [], "Scheduler")
+    await did("the boiler for longer than it may", "תדליק את הדוד לשעתיים", [(BOILER, "on", 3600)], "הכי הרבה")
+    await did("the boiler off", "תכבה את הדוד", [(BOILER, "off", 0)], "כיביתי")
+    reader = await someone(ha, "reader", "system-read-only")
+    for what, text in (("a light", f"תדליק את {lamp}"), ("the boiler", "תדליק את הדוד"), ("an AC", f"תדליק את {its_name}")):
+        await did(f"{what}, by someone who may only look", text, [], "לא הצלחתי", who=reader)
+    said, question, _ = await say(ha, "what time is it")
+    check("Home Assistant's own assistant gets the rest", (any(c.isdigit() for c in said or "") or said, question), (True, False))
+
+    async def hidden():
+        return [e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["options"].get("conversation", {}).get("should_expose") is False]
+
+    check("the AC isn't hidden from Home Assistant's assistant at first", ac in await hidden(), False)
+    await ha.ws(type="homeassistant/expose_entity", assistants=["conversation"], entity_ids=[ac], should_expose=False)
+    check("and is, once the setup page hides it", ac in await hidden(), True)
+    await did("the AC is still known here", f"האם {its_name} דולק?", [], "כבוי")
 
 
 async def care(ha, **choices):
@@ -853,6 +920,9 @@ async def schedules(ha, acs):
     await asyncio.sleep(2)
     stopped = [s["schedule_id"] for s in await ha.ws(type="scheduler") if s.get("schedule_id") and "http_error" in await ha.state(s["entity_id"])]
     check("after a new name it has no switch any more (so schedules.js never sends one)", stopped, [old["schedule_id"]])
+
+    said, _, _ = await say(ha, f"מתי {(await ha.state(lights[0]))['attributes']['friendly_name']} נדלק?")
+    check("said: when a light turns on", f"{at:%H:%M}" in (said or "") or said, True)
 
     before, codes = len(log()), len(acs.received())
     check("all were made in time", datetime.now(zone) < at)

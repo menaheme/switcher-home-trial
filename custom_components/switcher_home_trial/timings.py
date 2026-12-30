@@ -77,5 +77,10 @@ def due(hass, entry, after, now):
     return guard_rules.due(entry.runtime_data.days.saved, after, now, *args) if args else {}
 
 
+def upcoming(hass, entry, now):
+    args = asked(hass, entry)
+    return guard_rules.upcoming(entry.runtime_data.days.saved, now, *args) if args else ({}, {})
+
+
 def window(hass, entry, day):
     return guard_rules.window(entry.runtime_data.days.saved, day, dt_util.get_default_time_zone(), sun(hass))

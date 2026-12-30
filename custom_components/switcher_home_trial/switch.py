@@ -178,7 +178,13 @@ class BoilerSwitch(SwitcherSwitch):
         return {"off_after_minutes": self.minutes}
 
     async def async_turn_on(self, **kwargs):
-        await self._command(True, SWITCHER, "turn_on_with_timer", timer_minutes=self.minutes)
+        await self.async_turn_on_for(self.minutes)
+
+    async def async_turn_on_for(self, minutes):
+        """For this once, and never longer than its own time. Returns the minutes that were sent."""
+        sent = min(minutes, self.minutes)
+        await self._command(True, SWITCHER, "turn_on_with_timer", timer_minutes=sent)
+        return sent
 
     async def async_turn_off(self, **kwargs):
         await self._command(False, "switch", "turn_off")

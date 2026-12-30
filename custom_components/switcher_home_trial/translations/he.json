@@ -82,6 +82,9 @@
     },
     "calendar": {
       "holidays": { "name": "חגים" }
+    },
+    "conversation": {
+      "voice": { "name": "בית Switcher" }
     }
   },
   "device": {

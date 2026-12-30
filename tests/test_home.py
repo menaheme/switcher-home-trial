@@ -7,6 +7,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import browser  # noqa: E402
 import homes  # noqa: E402
+import voice  # noqa: E402
 
 PAGE = "switcher-home-trial-home"
 SECONDS = 1000
@@ -299,6 +300,83 @@ class Home(browser.PageTest):
         self.assertEqual(changes(event(90, "light.a", "on"), event(60, "light.a", "off"), event(55, "light.a", "on")), [("on", "outside")])   # a flicker
         self.assertEqual(changes(event(90, "light.b", "on", **BY_HAND), event(30, "light.a", "on")), [("on", "outside")])     # too long after the command
         self.assertEqual(changes(event(33, "light.b", "off", **BY_HAND), event(30, "light.a", "on")), [("on", "outside")])    # another command
+
+    # --- speaking ---
+
+    def told(self):
+        return self.js("() => FakeHA.asked.filter((m) => m.type === 'conversation/process').map(({ type, ...m }) => m)")
+
+    def lines(self):
+        return self.sheet.locator(".talked p").all_inner_texts()
+
+    def test_speaking(self):
+        for language, word in (("en", "Speak"), ("he", "דיבור")):
+            with self.subTest(language):
+                home = homes.big(language)
+                self.show(home, answers=[["Which light? A or B?", True], ["Turned on: A.", False]])
+                self.assertEqual(self.at("talk").inner_text().strip(), word)
+                self.shot(f"home-talk-button-{language}")
+                self.at("talk").click()
+                self.assertEqual(self.focused(), "talk-text")       # the keyboard, with its microphone, opens at once
+                self.assertIn(home.t("תדליק את הדוד לשעה", "Turn on the boiler for an hour"), self.sheet.inner_text())
+                width, screen = self.js("() => [document.documentElement.scrollWidth, innerWidth]")
+                self.assertLessEqual(width, screen)
+                self.shot(f"home-talk-{language}")
+                self.at("talk-send").click()        # nothing was said
+                self.assertEqual(self.told(), [])
+                self.at("talk-text").fill(" turn on the light ")
+                self.page.keyboard.press("Enter")
+                self.sheet.get_by_text("Which light?").wait_for()
+                self.assertEqual((self.at("talk-text").input_value(), self.focused()), ("", "talk-text"))
+                self.at("talk-text").fill("A")
+                self.at("talk-send").click()
+                self.sheet.get_by_text("Turned on: A.").wait_for()
+                self.assertEqual(self.lines(), ["Turned on: A.", "A", "Which light? A or B?", "turn on the light"])
+                first, second = self.told()
+                self.assertEqual(first, {"text": "turn on the light", "language": language, "agent_id": "conversation.home"})
+                self.assertEqual((second["text"], bool(second["conversation_id"])), ("A", True))    # the answer to its question
+                self.shot(f"home-talked-{language}")
+                self.page.keyboard.press("Escape")
+                self.assertEqual((self.sheet.count(), self.focused()), (0, "talk"))
+
+    def test_what_it_suggests_saying_is_understood(self):
+        for made_up in (homes.big, homes.lights_only):
+            for language in ("en", "he"):
+                with self.subTest(made_up.__name__, language=language):
+                    home = made_up(language)
+                    self.show(home)
+                    self.at("talk").click()
+                    lines = self.sheet.locator("p").last.inner_text().split('"')[1::2]
+                    self.assertGreaterEqual(len(lines), 2)
+                    for line in lines:
+                        self.assertIn(voice.shown(voice.RULES.understand(line, voice.home_of(home))).split()[0], ("on", "list", "when"), line)
+
+    def test_an_answer_that_does_not_come_is_not_asked_for_again(self):
+        self.show(homes.big("en"), answers=[None])
+        self.at("talk").click()
+        self.at("talk-text").fill("turn off everything")
+        self.at("talk-send").click()
+        self.assertEqual(self.at("talk-send").get_attribute("aria-busy"), "true")
+        self.at("talk-send").click()
+        self.wait(46)
+        self.assertIn("Look on the page", self.lines()[0])
+        self.assertEqual(len(self.told()), 1)
+        self.assertIsNone(self.at("talk-send").get_attribute("aria-busy"))
+
+    def test_speaking_that_fails(self):
+        self.show(homes.big("en"), faults={"conversation/process": "No such assistant"})
+        self.at("talk").click()
+        self.at("talk-text").fill("what is on")
+        self.at("talk-send").click()
+        self.sheet.get_by_text("No such assistant").wait_for()
+        self.at("close").click()
+        self.assertEqual(self.sheet.count(), 0)
+
+    def test_no_speaking_without_its_part_in_home_assistant(self):
+        self.show(homes.big("en"))
+        self.assertEqual(self.at("talk").count(), 1)
+        self.set(conversation__home="unavailable")
+        self.assertEqual(self.at("talk").count(), 0)
 
 
 if __name__ == "__main__":

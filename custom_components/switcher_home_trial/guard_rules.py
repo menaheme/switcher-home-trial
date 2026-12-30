@@ -1,5 +1,5 @@
 """What the guard keeps on Shabbat and holidays: when it is on duty, and which devices should be on or off now. And which
-schedules were just due, on any day, for the alerts.
+schedules were just due, on any day, for the alerts. And when each device is switched next, for whoever asks.
 
 It is on duty from sunset on the eve to 20 minutes after sunset on the last holy day in a row. A device should be as the last
 schedule that ran since the eve began left it. Kept are only devices with a schedule of their own for special days; everyday
@@ -15,6 +15,7 @@ from . import day_kinds
 from .const import DOMAIN, SERVICE_TURN_ON_WITH
 
 AFTER_SUNSET = timedelta(minutes=20)
+AHEAD = 8          # days: a schedule of one weekday, asked just after it ran
 LONGEST_RUN = 10   # days: no run is longer, unless someone added days
 SPECIAL = frozenset(day_kinds.KINDS) - {day_kinds.REGULAR}
 WEEK = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")   # as date.weekday() counts
@@ -118,6 +119,21 @@ def due(saved, after, now, zone, sun, schedules, ids, devices_of):
             if at > after:
                 found[device] = Wanted(last.on, at, _name(last.schedule), last.settings)
     return found
+
+
+def upcoming(saved, now, zone, sun, schedules, ids, devices_of):
+    """({device: {whether it turns on: Wanted}}, {device: [names of its schedules that can't be told in advance]}): the next
+    time that each device turns on and the next that it turns off, in the coming days."""
+    today = now.astimezone(zone).date()
+    days = _days(saved, today, today + AHEAD * day_kinds.DAY)
+    slots, puzzling = _read(schedules, ids, devices_of)
+    found = {}
+    for device, its_slots in slots.items():
+        coming = [(at, s) for day, kind in days.items() for s in its_slots
+                  if kind in s.kinds and _runs_on(s.schedule, day) and (at := _at(s.start, day, zone, sun)) > now]
+        for at, s in sorted(coming, key=lambda c: c[0]):
+            found.setdefault(device, {}).setdefault(s.on, Wanted(s.on, at, _name(s.schedule), s.settings))
+    return found, {device: sorted(names) for device, names in puzzling.items()}
 
 
 def _days(saved, first, last):
