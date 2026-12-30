@@ -12,6 +12,7 @@ what is sent to it is noted there too.
 
 With a made_up_home.json in the configuration folder (such as test_ha/owner_home.json) the devices are those in it, without rooms in Home
 Assistant, as an owner finds them. What each one does is written to www/made_up_house.json, which test_ha/house.html (also put in www) shows.
+A light or a shutter there can have several lamps ("lamps": 3), and a device can have an address of its own ("mac").
 """
 
 import asyncio
@@ -42,6 +43,7 @@ PORTS = (9957, 10000)
 REPORT_EVERY = timedelta(seconds=5)
 FLIP_AFTER_S = 0.4
 LOG = "made_up_switcher.jsonl"
+LIGHTS = {1: DeviceType.LIGHT_SL01, 2: DeviceType.LIGHT_SL02, 3: DeviceType.LIGHT_SL03}   # by how many lamps
 LINKED = {"fa0001": "fa0002", "fa0002": "fa0001"}   # two wall switches of one lamp, linked in the Switcher app
 # Three toggle remotes with an "off" code (BUSH0001 lacks codes to turn on), two plain ones, two without an "off" code, and one without any code.
 REMOTES = ["ELEC7001", "BUSH0001", "FUJI7001", "DAIK7001", "AUX07001", "KEREN", "FUJITSU_ASU18RLF_FL", "MITS7004"]
@@ -105,7 +107,7 @@ def read_plan(path):
 
 
 def linked_in(plan):
-    """Two switches with the same "lamp"."""
+    """Two switches with the same "lamp". Of a device with several lamps it is the first."""
     ids = {}
     for count, item in enumerate(plan, 1):
         if "lamp" in item:
@@ -118,10 +120,12 @@ def planned_devices(plan):
     for count, item in enumerate(plan, 1):
         def base(kind):
             return {"device_type": kind, "device_state": DeviceState.OFF, "device_id": f"fb{count:04x}", "device_key": f"{count:02x}",
-                    "ip_address": ADDRESS, "mac_address": f"02:00:00:00:01:{count:02X}", "name": item["name"], "token_needed": kind.token_needed}
+                    "ip_address": ADDRESS, "mac_address": item.get("mac", f"02:00:00:00:01:{count:02X}"), "name": item["name"],
+                    "token_needed": kind.token_needed}
 
+        lamps = item.get("lamps", 0)
         if item["kind"] == "light":
-            device = SwitcherLight(**base(DeviceType.LIGHT_SL01), light=[DeviceState.OFF])
+            device = SwitcherLight(**base(LIGHTS[lamps or 1]), light=[DeviceState.OFF] * (lamps or 1))
         elif item["kind"] == "ac":
             device = SwitcherThermostat(**base(DeviceType.BREEZE), mode=ThermostatMode.COOL, temperature=21.5, target_temperature=24,
                                         fan_level=ThermostatFanLevel.AUTO, swing=ThermostatSwing.OFF, remote_id=item["remote"])
@@ -129,6 +133,9 @@ def planned_devices(plan):
             device = SwitcherWaterHeater(**base(DeviceType.TOUCH), power_consumption=0, electric_current=0.0, remaining_time="00:00:00", auto_shutdown="03:00:00")
         elif item["kind"] == "plug":
             device = SwitcherPowerPlug(**base(DeviceType.POWER_PLUG), power_consumption=0, electric_current=0.0)
+        elif lamps:
+            device = SwitcherSingleShutterDualLight(**base(DeviceType.RUNNER_S11), position=[0], direction=[ShutterDirection.SHUTTER_STOP],
+                                                    child_lock=[ShutterChildLock.OFF], light=[DeviceState.OFF] * 2)
         else:
             device = SwitcherShutter(**base(DeviceType.RUNNER), position=[0], direction=[ShutterDirection.SHUTTER_STOP], child_lock=[ShutterChildLock.OFF])
         yield device, None
@@ -172,7 +179,7 @@ class HouseFile:
         if item["kind"] == "shutter":
             return {"position": device.position[0]}
         if item["kind"] == "light":
-            return {"on": device.light[0] is DeviceState.ON}
+            return {"on": DeviceState.ON in device.light}
         on = {"on": device.device_state is DeviceState.ON}
         return {**on, "mode": device.mode.display, "temperature": device.target_temperature} if item["kind"] == "ac" else on
 
@@ -333,8 +340,8 @@ class Home:
         kind, index, value = packet[158:162], int(packet[166:168], 16) - 1, packet[168:170]
         if kind == "370a":
             device.light[index] = by_value(DeviceState, value)
-            if other := self.devices.get(self.linked.get(device.device_id)):
-                other.light[0] = device.light[index]
+            if index == 0 and (other := self.devices.get(self.linked.get(device.device_id))):
+                other.light[0] = device.light[0]
                 self.hass.loop.call_later(FLIP_AFTER_S, self.report, other)
         elif kind == "3701":
             device.position[0] = int(value, 16)

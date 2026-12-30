@@ -47,6 +47,11 @@ def _page(hass):
     return hass.data.get(PAGE) or SetupPage(hass)
 
 
+async def async_known(hass: HomeAssistant) -> dict:
+    """What is remembered, for diagnostics.py"""
+    return await _page(hass).known()
+
+
 class NotNow(HomeAssistantError):
     def __init__(self, code, text):
         super().__init__(text)
@@ -78,9 +83,12 @@ class SetupPage:
             self._saved = None
             await self._store.async_remove()
 
-    async def get(self):
+    async def known(self):
         async with self._lock:
-            saved = await self._load()
+            return await self._load()
+
+    async def get(self):
+        saved = await self.known()
         entry = next(iter(self.hass.config_entries.async_loaded_entries(DOMAIN)), None)
         acs, without_codes = {}, set(entry.runtime_data.unusable) if entry else set()
         for entity in er.async_get(self.hass).entities.values() if entry else ():

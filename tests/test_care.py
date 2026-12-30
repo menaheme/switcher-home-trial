@@ -277,6 +277,12 @@ class Updates(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((care.hass.data[F.MANAGER].made, self.result(care)), (1, [("1.0.1", [])]))
         self.assertEqual(care.hass.notes["updated-card"][0], "Updated: The Scheduler card")
 
+    async def test_it_no_longer_waits_once_it_is_installed(self):
+        care = self.home()
+        while not self.result(care):
+            await care.minutes(1, "updates")
+        self.assertEqual(care.updates.plans, [])
+
     async def test_a_component_with_a_restart(self):
         care = self.home("component")
         await care.minutes(10, "updates")

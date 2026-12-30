@@ -184,6 +184,7 @@ class Updates:
 
     def _finish(self, problems):
         current, self.saved["current"] = self.saved["current"], None
+        self.plans = [p for p in self.plans if p["kind"] != current["kind"]]   # until the next look
         kind, facts = current["kind"], {"kind": current["kind"], "old": current["from"], "new": current["to"]}
         now = dt_util.utcnow().isoformat()
         self.saved["log"] = [*self.saved["log"], {"kind": kind, "from": current["from"], "to": current["to"], "at": now, "problems": problems}][-KEPT:]
