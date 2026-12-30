@@ -151,7 +151,8 @@ def temperatures(hebrew, found):
 
 
 def when(hebrew, to, found):
-    """found: [{"name", "state", "next": [(on or off, "today at 17:00")], "unsure": whether it has timings that can't be told}]"""
+    """found: [{"name", "state", "next": [(on or off, "today at 17:00")], "unsure": whether it has timings that can't be told,
+    "by_itself": whether it turns itself off at a time that isn't known yet}]"""
     said = []
     for f in found:
         line = f"{f['name']}: {_in(STATE[f['state']], hebrew)} {'עכשיו' if hebrew else 'now'}"
@@ -159,7 +160,9 @@ def when(hebrew, to, found):
             line += f", {_in(TURNS[turns], hebrew)} {at}"
         if f["unsure"]:
             line += ", ויש תזמון שאי אפשר לדעת מראש אם יפעל" if hebrew else ", and there is a timing that can't be told in advance"
-        elif not f["next"]:
+        if f.get("by_itself"):
+            line += ", וייכבה לבד. עוד לא ידוע באיזו שעה, אפשר לשאול שוב עוד רגע" if hebrew else ", and it turns itself off. The time isn't known yet, ask again in a moment"
+        elif not f["next"] and not f["unsure"]:
             no = {ON: ("אין תזמון שמדליק", "no timing turns it on"), OFF: ("אין תזמון שמכבה", "no timing turns it off"), None: ("אין תזמון", "no timing")}[to]
             line += f", {_in(no, hebrew)} {'בשבוע הקרוב' if hebrew else 'in the coming week'}"
         said.append(line)

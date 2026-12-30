@@ -132,6 +132,9 @@ class NotDone(Sentences):
         self.check(homes.big(), """
             תדליק את הדוד בעוד שעה = say later
             תדליק את הדוד בשעה 7 = say later
+            תדליק את הדוד בשש = say later
+            תדליק את הדוד ב-7 = say later
+            תדליק את האור במרתף בשבע = say later
             תדליק את הדוד ב-7:00 = say later
             תדליק את הדוד מחר = say later
             תכבה את הדוד בעוד חצי שעה = say later

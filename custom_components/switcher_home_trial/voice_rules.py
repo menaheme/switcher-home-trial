@@ -160,6 +160,7 @@ LATER = _set("מחר מחרתיים היום שקיעה זריחה מוצאי ע
              "tomorrow tonight today at until till if after before later daily sunset sunrise noon midnight morning evening am pm oclock "
              "monday tuesday wednesday thursday friday saturday sunday weekday weekdays weekend")
 LATER_AS_IS = _set("בלילה הלילה בערב הערב בבוקר הבוקר בצהריים הצהריים בשבת השבת בחג החג ביום יום בשעה ימים כשאני כשה")   # without the first letter it may be a name: "מנורת לילה"
+BOTH = _set("בשני בשתי באחד")
 PREPOSITIONS_OF_A_WAIT = _set("עוד בעוד אחרי תוך in after within")
 
 NO = _set("לא ביטול בטל תבטל עזוב עזבי תעזוב כלום no cancel nothing never stop")
@@ -387,6 +388,11 @@ class _Sentence:
             return minutes + numbers[more][0], numbers[more][1] + 1
         return minutes, end
 
+    def at_an_hour(self, numbers, degrees):
+        """"בשש": an hour, unless it can be `degrees`. "In both rooms" is no hour."""
+        return any(value <= 24 and not (degrees and value in TEMPERATURES) and self.words[n] not in BOTH
+                   and (self.words[n][0] == "ב" or (n and self.words[n - 1] == "ב")) for n, (value, _) in numbers.items())
+
     def read_settings(self, numbers):
         """An AC's: "on 23", "heating", "fan high". `numbers` are those that aren't a length of time."""
         free = [n for n in range(len(self.words)) if n not in self.used]
@@ -525,7 +531,9 @@ def _among(s, kept):
 def _command(s, verbs, read=True):
     if read:
         numbers = s.read_time()
-        if AC in s.families or {COOL, HEAT} & set(verbs) or any(t.family == AC for things in s.named.values() for t in things):
+        ac = AC in s.families or bool({COOL, HEAT} & set(verbs)) or any(t.family == AC for things in s.named.values() for t in things)
+        s.later = s.later or s.at_an_hour(numbers, ac)
+        if ac:
             s.read_settings(numbers)
     target = s.named or s.families or s.rooms or s.every
     if not verbs:

@@ -70,6 +70,8 @@ class Telling(unittest.TestCase):
         found = {"name": "דוד", "state": "off", "next": [("on", "היום ב-17:00"), ("off", "היום ב-19:00")], "unsure": False}
         self.assertEqual(T.when(True, "on", [found]), "דוד: כבוי עכשיו, נדלק היום ב-17:00, נכבה היום ב-19:00.")
         self.assertEqual(T.when(False, "off", [{**found, "name": "Boiler", "next": []}]), "Boiler: off now, no timing turns it off in the coming week.")
+        on = {**found, "name": "Boiler", "state": "on", "next": [], "by_itself": True}
+        self.assertEqual(T.when(False, "off", [on]), "Boiler: on now, and it turns itself off. The time isn't known yet, ask again in a moment.")
         self.assertIn("can't be told", T.when(False, None, [{**found, "next": [], "unsure": True}]))
 
     def test_the_day_and_the_time(self):

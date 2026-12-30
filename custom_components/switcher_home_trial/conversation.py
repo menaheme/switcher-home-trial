@@ -188,12 +188,13 @@ class Voice(conversation.ConversationEntity):
         return OFF if state.state == "off" else ON
 
     def _off_at(self, boiler):
-        """When the boiler's Switcher turns it off, from the Switcher integration's own sensor"""
+        """When the boiler's Switcher turns it off, from the Switcher integration's own sensor. Just after it was turned on the
+        sensor may still have the time before."""
         registry = er.async_get(self.hass)
         entity = registry.async_get(boiler.id)
         for sensor in er.async_entries_for_device(registry, entity.device_id) if entity and entity.device_id else []:
             state = self.hass.states.get(sensor.entity_id)
-            if sensor.translation_key == "shutdown_time" and state and (at := dt_util.parse_datetime(state.state)):
+            if sensor.translation_key == "shutdown_time" and state and (at := dt_util.parse_datetime(state.state)) and at > dt_util.utcnow():
                 return dt_util.as_local(at)
         return None
 
@@ -205,14 +206,17 @@ class Voice(conversation.ConversationEntity):
         coming, unsure = timings.upcoming(self.hass, self.entry, now)
         today, found = dt_util.as_local(now).date(), []
         for t in things:
-            state, turns = self._state(t), {}
+            state, turns, by_itself = self._state(t), {}, False
             for on, wanted in coming.get(t.entity, {}).items():
                 turns[ON if on else OFF] = dt_util.as_local(wanted.since)
-            if t.kind == BOILER and state == ON and (at := self._off_at(t)):
-                turns[OFF] = min(at, turns.get(OFF, at))
+            if t.kind == BOILER and state == ON:
+                if at := self._off_at(t):
+                    turns[OFF] = min(at, turns.get(OFF, at))
+                else:
+                    by_itself = asked.to != ON
             # "When does it turn off" of one that is off now is also when it turns on
             shown = [k for k in (ON, OFF) if k in turns and (asked.to in (None, k) or state == asked.to)]
-            found.append({"name": home.label(t), "state": state, "unsure": t.entity in unsure,
+            found.append({"name": home.label(t), "state": state, "unsure": t.entity in unsure, "by_itself": by_itself,
                           "next": [(k, voice_texts.at(hebrew, turns[k], today)) for k in sorted(shown, key=turns.get)]})
         if len(found) > voice_rules.MOST_CHOICES:
             found = [f for f in found if f["next"] or f["unsure"]] or found[:1]
