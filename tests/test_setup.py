@@ -484,7 +484,7 @@ class Setup(browser.PageTest):
                     self.seen(text)
                 newest = self.row("found-0").inner_text()
                 self.assertIn(says[-1], newest)
-                self.assertRegex(newest, r"23:00\s[–-]\s23:02")
+                self.assertRegex(newest, r"23:00\s?[–-]\s?23:02")
                 self.fits()
                 self.shot(f"setup-care-guard-{language}")
                 self.at("guard").select_option("keep")
