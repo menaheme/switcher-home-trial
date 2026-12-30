@@ -705,7 +705,8 @@ async def guard(ha, renamed):
         return next((a for a in (await care(ha))["alerts"]["open"] if a["title"] == STOPPED), None)
 
     alert = await until("the alert about the renamed schedule", stopped, 420)
-    check("the schedule that stopped is named", "- New name" in alert["text"])
+    # Until it is loaded again the Scheduler lists it by its old name, so that is what the pages show too
+    check("the schedule that stopped is named as the pages show it", alert["text"].splitlines()[1:], ["- Old name"])
     await asyncio.sleep(65)
     check("on a holiday the phone is left alone", alerts(), ["A test"])
     await ha.call("select.select_option", ids["today"], option="shabbat_eve")

@@ -50,8 +50,8 @@ def missed(hebrew, found):
 
 def broken(hebrew, names):
     if hebrew:
-        return "תזמונים שהפסיקו לפעול", f"התזמונים האלה פעילים אבל לא ירוצו עד ש-Home Assistant יופעל מחדש:\n{lines(names, True)}"
-    return "Timings that stopped working", f"These timings are on, but won't run until Home Assistant is restarted:\n{lines(names, False)}"
+        return "תזמונים שהפסיקו לפעול", f"התזמונים האלה פעילים אבל לא ירוצו עד שה-Scheduler ייטען מחדש (הגדרות ← מכשירים ושירותים ← Scheduler ← ⋮ ← טעינה מחדש) או ש-Home Assistant יופעל מחדש:\n{lines(names, True)}"
+    return "Timings that stopped working", f"These timings are on, but won't run until the Scheduler is reloaded (Settings → Devices & services → Scheduler → ⋮ → Reload) or Home Assistant is restarted:\n{lines(names, False)}"
 
 
 def backup(hebrew, why, last=None):
