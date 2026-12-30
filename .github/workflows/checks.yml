@@ -32,10 +32,11 @@ jobs:
           echo "dcb173b957aee9f08618ca550be89343a63252582c00c24e9017faa3d20220df  /tmp/scheduler.zip" | sha256sum -c
           unzip -q /tmp/scheduler.zip -d /tmp/config/custom_components/scheduler
           printf 'frontend:\nconfig:\nrepairs:\nsystem_log:\nbackup:\n' > /tmp/config/configuration.yaml
-          docker create --name ha --network none -v /tmp/config:/config "$IMAGE"
+          docker create --name ha --network none --cap-add NET_ADMIN -v /tmp/config:/config "$IMAGE"
           docker cp ha:/usr/src/homeassistant/homeassistant/components/switcher_kis /tmp/built_in
           cp -r /tmp/built_in/translations /tmp/built_in/icons.json /tmp/built_in/services.yaml /tmp/config/custom_components/switcher_kis/
           docker start ha
+          docker exec ha ip route add 224.0.0.0/4 dev lo   # to itself only: the Scheduler starts zeroconf, which fails without one
           docker exec -i ha python3 - < test_ha/try_home.py || { docker logs ha 2>&1 | tail -100; exit 1; }
 
   gitleaks:
