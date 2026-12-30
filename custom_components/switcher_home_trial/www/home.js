@@ -25,6 +25,8 @@ const TEXT = withLive({
     room: (n) => `בחדר ${n}°`, left: (n) => (n < 60 ? `עוד ${n} דק׳` : `עוד ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} שע׳`), offAt: (time) => `נכבה ב-${time}`, offAfter: (n) => `נכבה לבד אחרי ${n} דקות`,
     close: "סגירה", turnOn: "הדלקה", turnOff: "כיבוי", doOpen: "פתיחה", doStop: "עצירה", doClose: "סגירת התריס", mode: "מצב", temperature: "טמפרטורה", colder: "פחות", warmer: "יותר", speed: "מאוורר",
     send: "שליחה למזגן", each: "כל מזגן יידלק לפי ההגדרות שלו", members: "בקבוצה", schedules: "תזמונים", noSchedules: "אין תזמונים", toTimings: "לדף התזמונים", toSetup: "להגדרת הבית",
+    guard: { watch: (end) => `שומר שבת וחג עוקב עד ${end}, ולא משנה כלום.`, keep: (end) => `שומר שבת וחג פועל עד ${end}. מכשיר עם תזמון חוזר למצב שהתזמון קבע.` },
+    guardWrong: (names) => `לא כפי שנקבע: ${names}`,
     changes: "שינויים אחרונים", noChanges: "אין שינויים ב-3 הימים האחרונים",
     source: { hand: "ידני מ-HA", automation: (name) => `אוטומציה${name ? `: ${name}` : ""}`, ha: "תזמון או אוטומציה", outside: "לא מ-HA: אפליקציה, שלט או ביד" },
   },
@@ -35,6 +37,8 @@ const TEXT = withLive({
     room: (n) => `room ${n}°`, left: (n) => (n < 60 ? `${n} min left` : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} h left`), offAt: (time) => `Turns off at ${time}`, offAfter: (n) => `Turns off by itself after ${n} minutes`,
     close: "Close", turnOn: "Turn on", turnOff: "Turn off", doOpen: "Open", doStop: "Stop", doClose: "Close the shutter", mode: "Mode", temperature: "Temperature", colder: "Lower", warmer: "Higher", speed: "Fan",
     send: "Send to the AC", each: "Each AC turns on as set for it", members: "In this group", schedules: "Schedules", noSchedules: "No schedules", toTimings: "To the timings page", toSetup: "To the home's setup",
+    guard: { watch: (end) => `The Shabbat and holiday guard watches until ${end}, and changes nothing.`, keep: (end) => `The Shabbat and holiday guard is on until ${end}. A device with a timing goes back to what the timing set.` },
+    guardWrong: (names) => `Not as set: ${names}`,
     changes: "Last changes", noChanges: "No changes in the last 3 days",
     source: { hand: "By hand in HA", automation: (name) => `Automation${name ? `: ${name}` : ""}`, ha: "A schedule or an automation", outside: "Not from HA: app, remote or by hand" },
   },
@@ -202,7 +206,7 @@ class Devices extends LivePage {
     const parts = this.by === "type" && whole
       ? Object.entries(TYPES).map(([type, kinds]) => [t.types[type], this.items.filter((i) => kinds.includes(i.kind))])
       : [[t.all, this.home.whole], ...this.home.rooms.map((r) => [r.name || t.noRoom, r.items])];
-    const main = el("div", { className: "page main" }, ...(whole ? [...this.header(t.title), ...this.summary()] : []), ...(season ? [this.seasonRow(season)] : []),
+    const main = el("div", { className: "page main" }, ...(whole ? [...this.header(t.title), ...this.summary(), ...this.guardLine()] : []), ...(season ? [this.seasonRow(season)] : []),
       ...(whole && this.items.length ? [el("div", { className: "chips" }, ...["room", "type"].map((by) => this.chip(`by-${by}`, t.by[by], this.by === by, () => { this.by = by; this.draw(); })))] : []),
       ...(this.items.length ? parts.filter(([, items]) => items.length).map(([name, items]) => this.section(name, items.map((i) => this.device(i)))) : [el("p", { textContent: t.empty })]));
     main.inert = !!item;
@@ -216,6 +220,14 @@ class Devices extends LivePage {
       ...states.filter((x) => x.i.kind === "boiler").map(({ i, s }) => [s.any && this.minutesLeft(i) ? t.left(this.minutesLeft(i)) : s.gone ? t.gone : s.any ? t.on : t.off, i.name]),
       gone && [gone, t.lost]].filter(Boolean);
     return tiles.length ? [el("div", { className: "tiles" }, ...tiles.map(([value, name]) => el("div", { className: "tile" }, el("b", { textContent: value }), el("span", { textContent: name }))))] : [];
+  }
+
+  // Only while it is on duty: someone may wonder why a lamp went back
+  guardLine() {
+    const t = this.t, guard = this._hass.states[this.ids.guard_on_duty], { choice, end, wrong = [] } = guard?.attributes || {};
+    if (guard?.state !== "on" || !t.guard[choice] || !end) return [];
+    const { day, minutes } = nowAt(this.zone, new Date(end)), text = (content) => el("p", { className: "soft", textContent: content });
+    return [text(t.guard[choice](t.at(this.dayText(day), this.timeText(minutes)))), ...(wrong.length ? [text(t.guardWrong(wrong.map((id) => this.nameOf(id)).join(", ")))] : [])];
   }
 
   // `at` tells a device's row in a group's sheet from its row on the page

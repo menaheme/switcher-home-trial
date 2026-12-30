@@ -7,10 +7,10 @@ class Home:
     def __init__(self, language="he"):
         self.language = language
         self.states, self.entities, self.devices, self.areas = {}, {}, {}, {}
-        self.config = {"version": "2026.12.4", "components": ["scheduler", "hacs", "logbook"], "time_zone": "Asia/Jerusalem", "country": "IL",
+        self.config = {"version": "2026.12.4", "components": ["scheduler", "marketplace", "logbook"], "time_zone": "Asia/Jerusalem", "country": "IL",
                        "latitude": 31, "longitude": 35}
         for entity_id, state, more in (("sensor.day_type", "shabbat", {"attributes": {"tomorrow": "regular"}}), ("select.today", "auto", {}),
-                                       ("calendar.holidays", "off", {})):   # the tests' day is a Saturday
+                                       ("calendar.holidays", "off", {}), ("binary_sensor.guard_on_duty", "off", {})):   # the tests' day is a Saturday
             self.entity(entity_id, PRODUCT, state, entity_id, device="days", translation_key=entity_id.split(".")[1], **more)
         self.entity("sun.sun", "sun", "above_horizon", "Sun", attributes={"next_rising": "2027-03-07T04:01:00+00:00", "next_setting": "2027-03-06T15:43:00+00:00"})
 

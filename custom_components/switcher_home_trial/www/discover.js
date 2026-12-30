@@ -13,7 +13,7 @@
 
 export const SWITCHER = "switcher_kis";        // Home Assistant's own Switcher integration
 export const PRODUCT = "switcher_home_trial";
-const DAY_KEYS = ["day_type", "today", "holidays", "shabbat_eve", "shabbat", "holiday_eve", "holiday", "holy_day", "holy_day_eve"];
+const DAY_KEYS = ["day_type", "today", "holidays", "shabbat_eve", "shabbat", "holiday_eve", "holiday", "holy_day", "holy_day_eve", "guard_on_duty"];
 const KIND_ORDER = ["light_group", "light", "ac_group", "ac", "boiler", "plug", "cover"];
 
 const domain = (id) => id.split(".")[0];

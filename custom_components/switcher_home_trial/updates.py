@@ -21,10 +21,9 @@ UPDATE = "update"
 ENTITIES = {   # the platform and the unique ID of each update entity; those of the Marketplace are GitHub's repository numbers
     rules.CORE: ("hassio", "home_assistant_core_version_latest"),
     rules.OS: ("hassio", "home_assistant_os_version_latest"),
-    rules.HACS: ("hacs", "172733314"),
-    rules.CARD: ("hacs", "286270157"),
-    rules.COMPONENT: ("hacs", "286186485"),
-    rules.PRODUCT: ("hacs", "1516270632"),
+    rules.CARD: ("marketplace", "286270157"),
+    rules.COMPONENT: ("marketplace", "286186485"),
+    rules.PRODUCT: ("marketplace", "1516270632"),
 }
 EVERY = 5                             # minutes
 SETTLES = timedelta(minutes=10)       # after a restart, before it is checked

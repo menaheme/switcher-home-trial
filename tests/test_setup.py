@@ -96,11 +96,15 @@ class Setup(browser.PageTest):
                 self.shot(f"setup-live-{language}-{rooms}")
                 self.fits()
                 self.tap("all-live")
+                self.until("() => FakeHA.known.live.length > 0")
+                self.tap("next")
+                self.shot(f"setup-care-{language}-{rooms}")
+                self.tap("phone-mobile_app_kitchen")
                 self.seen(home.t("ההגדרה הושלמה", "Setup is finished"))
                 self.assertEqual(self.at("next").count(), 0)
                 self.fits()
                 self.shot(f"setup-end-{language}-{rooms}")
-                self.assertEqual(self.done(), ["check", "devices", "names", "acs", "groups", "days", "timings", "live"])
+                self.assertEqual(self.done(), ["check", "devices", "names", "acs", "groups", "days", "timings", "live", "care"])
                 found = self.js("() => P.discover(FakeHA.hass)")
                 self.assertEqual([[i["kind"] for i in r["items"]].count("light_group") for r in found["rooms"]], [1] * rooms)
                 self.assertEqual([len(g["members"]) for g in found["whole"]], [acs] * (acs > 1))
@@ -254,8 +258,8 @@ class Setup(browser.PageTest):
         self.until("() => !document.querySelector('%s').shadowRoot.querySelector(\"[data-id^='create-']\")" % PAGE)
         groups = [[i["name"], i["area"]] for r in self.js("() => P.discover(FakeHA.hass)")["rooms"] for i in r["items"] if i["kind"] == "light_group"]
         self.assertIn(["Desk", "study"], groups)
-        self.go("live")
-        self.seen("Not finished yet: Devices, Timings, Go live")
+        self.go("care")
+        self.seen("Not finished yet: Devices, Timings, Go live, Alerts")
 
     def group(self, name):
         """[its ID, its room, its members], as the pages find it."""
@@ -380,8 +384,9 @@ class Setup(browser.PageTest):
         self.assertEqual(len(self.group("All garden")[2]), 2)
 
     def test_last_step_says_what_is_left(self):
-        self.show(homes.fresh("he", 2, 2), "live")
-        self.seen("עוד לא הושלם: מכשירים, חדרים, מזגנים, קבוצות, תזמונים, מעבר")
+        self.show(homes.fresh("he", 2, 2), "care")
+        self.seen("עוד לא הושלם: מכשירים, חדרים, מזגנים, קבוצות, תזמונים, מעבר, התראות")
+        self.assertIn("guide.he.md", self.at("guide").get_attribute("href"))
 
     SCHEDULE = """FakeHA.schedules = [['1', 'Evening', 'light.garden_all', true], ['2', 'Study', 'light.study_lamp', false]].map(([schedule_id, name, entity_id, enabled]) => (
         { schedule_id, name, enabled, listed: true, entity_id: `switch.schedule_${schedule_id}`, timeslots: [{ start: '20:00:00', actions: [{ service: 'light.turn_on', entity_id }] }] }));"""
@@ -435,6 +440,96 @@ class Setup(browser.PageTest):
         self.show(home, "live", before="FakeHA.known.without_codes = ['old']; FakeHA.known.unusable['climate.c1'] = 'no_off'")
         self.assertEqual([self.at(f"live-{i}").count() for i in ("old", "c1", "c0")], [0, 0, 1])
         self.seen("These stay in the app")
+
+    # --- looking after the home ---
+
+    def care(self, home, code="", **props):
+        self.show(home, "care", before=f"const {{ guard, updates, phones, alerts }} = FakeHA.care; {code}", **props)
+
+    def test_who_is_told(self):
+        self.care(homes.lights_only("en"), "phones.there.push({ service: 'mobile_app_hall', name: 'Hall phone' }); phones.chosen = ['mobile_app_old_one']; FakeHA.notSent = ['mobile_app_hall'];")
+        self.assertNotIn("care", self.done())          # the only one chosen is no longer there
+        self.assertIn("no longer connected", self.row("mobile_app_old_one").inner_text())
+        self.tap("phone-mobile_app_kitchen", "phone-mobile_app_hall", "phone-mobile_app_old_one")
+        self.until("() => FakeHA.care.phones.chosen.join() === 'mobile_app_kitchen,mobile_app_hall'")
+        self.assertIn("care", self.done())
+        self.tap("test-phones")
+        self.seen("Not sent to: Hall phone")
+        self.tap("phone-mobile_app_hall", "test-phones")
+        self.seen("Sent. Check that it arrived.")
+        self.assertEqual(self.asked("care/test"), [{"phones": ["mobile_app_kitchen", "mobile_app_hall"]}, {"phones": ["mobile_app_kitchen"]}])
+
+    def test_no_alerts_needed(self):
+        self.care(homes.lights_only("he"), "phones.there = [];")
+        self.seen("עוד אין טלפונים")
+        self.tap("no-alerts")
+        self.until("() => FakeHA.known.skipped.includes('care')")
+        self.seen("בחרתם בלי התראות בטלפון")
+        self.assertIn("care", self.done())
+        self.tap("no-alerts")
+        self.until("() => !FakeHA.known.skipped.includes('care')")
+
+    def test_what_the_guard_does_and_found(self):
+        for language, says in (("en", ["Next time: from Fri, Mar 12, 17:29 to Sat, Mar 13, 18:07", "It keeps: Lamp", "two timings ask for opposite things: Morning, Evening",
+                                       "was on instead of off", "corrected 2 times"]),
+                               ("he", ["בפעם הבאה", "שומר על: ", "שני תזמונים מבקשים דברים הפוכים: Morning, Evening", "היה דולק במקום כבוי", "תוקן 2 פעמים"])):
+            with self.subTest(language):
+                home = homes.lights_only(language)
+                self.care(home, """Object.assign(guard, { start: "2027-03-12T15:29:00+00:00", end: "2027-03-13T16:07:00+00:00", kept: ["light.study_lamp"],
+                    warnings: [{ code: "conflict", entity_id: "light.study_lamp", schedules: ["Morning", "Evening"], at: "2027-03-13T05:00:00+00:00" },
+                               { code: "not_understood", entity_id: "light.spare", schedules: ["Odd one"] }],
+                    found: [{ entity_id: "light.study_lamp", want: "on", schedule: "Morning", from: "2027-03-05T20:00:00+00:00", to: null, fixed: 0, failed: 0, gave_up: 0 },
+                            { entity_id: "light.study_lamp", want: "off", schedule: "Evening", from: "2027-03-05T21:00:00+00:00", to: "2027-03-05T21:02:00+00:00", fixed: 2, failed: 0, gave_up: 0 }] });""")
+                for text in says:
+                    self.seen(text)
+                newest = self.row("found-0").inner_text()
+                self.assertIn(says[-1], newest)
+                self.assertRegex(newest, r"23:00\s[–-]\s23:02")
+                self.fits()
+                self.shot(f"setup-care-guard-{language}")
+                self.at("guard").select_option("keep")
+                self.until("() => FakeHA.care.guard.choice === 'keep'")
+                self.at("guard").select_option("off")
+                self.row("guard-next").wait_for(state="detached")
+                self.assertEqual(self.asked("care/save"), [{"guard": "keep"}, {"guard": "off"}])
+
+    def test_updates(self):
+        for language, says in (("en", ["Not before Wed, Mar 10, 10:00", "A big change: only you install it", "It waits until Shabbat", "no backup was made", "Installed and checked"]),
+                               ("he", ["לא לפני", "שינוי גדול, רק אתם מתקינים", "ההתקנה מחכה שהשבת", "לא נוצר גיבוי", "הותקן ונבדק"])):
+            with self.subTest(language):
+                self.care(homes.lights_only(language), """Object.assign(updates, { choice: "install", why: "holy_day",
+                    waiting: [{ kind: "core", from: "2027.2.1", to: "2027.2.3", at: "2027-03-10T08:00:00+00:00", by_itself: true }, { kind: "component", from: "3.3.9", to: "4.0.0", at: "2027-03-01T08:00:00+00:00", by_itself: false },
+                              { kind: "card", from: "4.0.1", to: "4.0.2", at: "2027-03-01T08:00:00+00:00", by_itself: true }],
+                    log: [{ kind: "os", from: "17.1", to: "17.2", at: "2027-02-20T01:10:00+00:00", problems: [] }, { kind: "core", from: "2027.2.0", to: "2027.2.1", at: "2027-02-22T01:10:00+00:00", problems: ["backup"] }] });""")
+                text = self.js("tag => document.querySelector(tag).shadowRoot.querySelector('.page').innerText", PAGE)
+                for part in says:
+                    self.assertIn(part.lower(), text.lower())
+                self.assertEqual(self.page.locator(f"{PAGE} a[href='/config/updates']").count(), 1)
+                self.fits()
+                self.shot(f"setup-care-updates-{language}")
+                self.at("updates").select_option("off")
+                self.row("update-core").wait_for(state="detached")
+
+    def test_alerts_are_shown_here_too(self):
+        self.care(homes.lights_only("en"), "alerts.open = [{ title: 'A device is not connected', text: 'Hall lamp\\nsince 08:10', at: '2027-03-06T06:10:00+00:00' }]; alerts.told = [{ title: 'Older', text: 'x', at: '2027-03-01T06:10:00+00:00' }, { title: 'Newer', text: 'y', at: '2027-03-02T06:10:00+00:00' }];")
+        self.assertIn("since 08:10", self.row("alert-0").inner_text())
+        self.assertIn("Newer", self.row("told-0").inner_text())
+
+    def test_a_choice_that_is_not_saved_goes_back(self):
+        self.care(homes.lights_only("en"), "FakeHA.faults['switcher_home_trial/care/save'] = 'disk is full';")
+        self.at("guard").select_option("keep")
+        self.seen("disk is full")
+        self.assertEqual(self.at("guard").input_value(), "watch")
+        self.tap("phone-mobile_app_kitchen")
+        self.until("tag => !document.querySelector(tag).shadowRoot.querySelector(\"[data-id='phone-mobile_app_kitchen']\").checked", PAGE)
+        self.assertNotIn("care", self.done())
+
+    def test_care_that_can_not_be_read(self):
+        self.show(homes.lights_only("en"), "care", before="FakeHA.faults['switcher_home_trial/care/get'] = \"The integration isn't running\"")
+        self.seen("The integration isn't running")
+        self.js("() => { FakeHA.faults = {}; }")
+        self.tap("retry-care")
+        self.row("guard").wait_for()
 
     def test_days(self):
         self.show(homes.one_light("en"), "days")

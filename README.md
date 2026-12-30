@@ -20,7 +20,7 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - **A boiler that turns itself off:** its switch here always sends the Switcher a time to turn off, 150 minutes unless you set less in the
   options. It works even if Home Assistant has stopped. Home Assistant's own switch for the boiler doesn't do that.
 - **A lamp with two wall switches is shown once:** choose the second switch in the options, and it is hidden.
-- **A setup page**, "Home setup" in the sidebar, for administrators. It has eight steps, in any order and as often as needed:
+- **A setup page**, "Home setup" in the sidebar, for administrators. It has nine steps, in any order and as often as needed:
   - what is still missing (version, Switcher, Scheduler, location, backup), and where to fix it;
   - the devices that were found;
   - names and rooms: it suggests a room from each device's name. "Which lamp is this?" switches a lamp for 10 seconds and
@@ -30,7 +30,8 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
     each, and rename or remove them. When a light moves to another room, it offers to update both rooms' groups;
   - Shabbat and holidays: what today and tomorrow are, and the coming year's holidays;
   - timings: which devices have one here, and the way to the page that adds them;
-  - moving over from the Switcher app: you turn off each device's timings there, and tick it here.
+  - moving over from the Switcher app: you turn off each device's timings there, and tick it here;
+  - looking after the home: which phones get alerts, what the guard does, and what is done with updates.
 
   It suggests, and changes only what you confirm. Nothing changes in the Switcher app.
 - **It knows Shabbat, holidays and their eves,** as they are kept in Israel. The holidays are computed, so they don't run out and nothing is
@@ -42,6 +43,16 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   [Scheduler component](https://github.com/nielsfaber/scheduler-component). They can run on days of the week, or on Shabbat, holidays and
   their eves, at a time or by the sun, and turn an AC on with settings of their own. Before anything that would switch a device at
   once, it asks.
+- **A Shabbat and holiday guard:** from sunset on the eve until 20 minutes after sunset at the end, it notices a device that isn't as its
+  last timing left it. It starts by only watching. You can have it put the device back, or turn it off. It keeps only devices that have a
+  timing for those days, never moves a shutter, and stops correcting a device after 3 times in an hour.
+- **Alerts to the phones you choose:** a device that isn't connected for 3 hours, a timing that wasn't carried out, timings that stopped
+  working, no recent backup, what the guard found, and updates. They wait at night, on Shabbat and on holidays.
+- **Updates:** it tells you about them, or installs them at night if you choose that: Home Assistant, its operating system,
+  the Scheduler and this integration (once it has releases; the trial has none). It waits some days after a version comes out, makes a backup first, checks the devices and timings
+  after, and never does it on Shabbat, a holiday or the two days before. Large version changes are left to you.
+- **A diagnostics file** for asking for help, with no names, rooms, addresses, device IDs or location.
+- **A short guide for the home's owner,** in Hebrew: [docs/guide.he.md](docs/guide.he.md).
 
 ## Known limits
 
@@ -55,7 +66,8 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - A group holds only lights, or only ACs. Boilers, plugs and shutters can't be in one.
 - A day runs from midnight to midnight. Candle-lighting times aren't used.
 - Timings aren't read from the Switcher app: they have to be entered.
-- There is no holiday guard yet: nothing puts back a device that was switched by mistake on Shabbat or a holiday.
+- The guard can't know that someone switched a device on purpose. To do that on Shabbat or a holiday, turn the guard off first.
+- Alerts need the Home Assistant app on a phone. If Home Assistant itself stops, nothing can tell you.
 
 ## Try it on a test Home Assistant
 

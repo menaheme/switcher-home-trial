@@ -6,7 +6,6 @@ MOST_LINES = 12
 KINDS = {   # what is updated: (Hebrew, English)
     "core": ("Home Assistant", "Home Assistant"),
     "os": ("מערכת ההפעלה", "The operating system"),
-    "hacs": ("ה-Marketplace", "The Marketplace"),
     "card": ("הכרטיס של Scheduler", "The Scheduler card"),
     "component": ("רכיב Scheduler", "The Scheduler component"),
     "product": ("בית Switcher", "Switcher home"),

@@ -11,10 +11,10 @@ from datetime import datetime, time, timedelta
 
 from . import day_kinds
 
-CORE, OS, HACS, CARD, COMPONENT, PRODUCT = KINDS = "core", "os", "hacs", "card", "component", "product"   # one a night, in this order
+CORE, OS, CARD, COMPONENT, PRODUCT = KINDS = "core", "os", "card", "component", "product"   # one a night, in this order
 NUMBERS = {CORE: r"\d+\.\d+\.\d+", OS: r"\d+\.\d+"}
 OTHER_NUMBERS = r"\d+\.\d+(?:\.\d+)?"
-WAITS = {CORE: 3, OS: 3, HACS: 7, CARD: 7, COMPONENT: 14, PRODUCT: 7}   # days
+WAITS = {CORE: 3, OS: 3, CARD: 7, COMPONENT: 14, PRODUCT: 7}   # days
 NEW_SERIES = timedelta(days=14)
 FAILED_RECENTLY = timedelta(days=14)
 

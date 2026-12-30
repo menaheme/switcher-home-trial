@@ -82,6 +82,18 @@ class Home(browser.PageTest):
         self.set(light__attic_lamp="unavailable")
         self.assertEqual(self.page.locator(".tile").last.inner_text(), "1\nלא מחוברים")
 
+    def test_the_guard_says_that_it_is_on_duty(self):
+        for language, says, wrong in (("en", "is on until today at 18:07", "Not as set: "), ("he", "פועל עד היום ב-18:07", "לא כפי שנקבע: ")):
+            with self.subTest(language):
+                self.show(homes.lights_only(language))
+                self.assertEqual(self.page.locator(".main > p.soft").count(), 0)
+                self.put("binary_sensor.guard_on_duty", "on", choice="keep", start="2027-03-05T15:29:00+00:00", end="2027-03-06T16:07:00+00:00", wrong=["light.study_lamp"])
+                lines = self.page.locator(".main > p.soft")
+                lines.nth(1).wait_for()
+                self.assertIn(says.lower(), lines.nth(0).inner_text().lower())
+                self.assertIn(wrong, lines.nth(1).inner_text())
+                self.shot(f"home-guard-{language}")
+
     def test_by_type(self):
         self.show(homes.big("en"))
         titles = lambda: self.page.locator("h3").all_inner_texts()   # noqa: E731

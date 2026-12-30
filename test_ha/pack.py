@@ -23,7 +23,7 @@ def pack(out):
         fake = "custom_components/switcher_kis"
         tar.add(os.path.join(HERE, "switcher_kis"), fake, filter=skip_caches)
         tar.add(os.path.join(HERE, "..", "tests", "homes.py"), f"{fake}/homes.py")
-        tar.add(os.path.join(HERE, "hacs"), "custom_components/hacs", filter=skip_caches)
+        tar.add(os.path.join(HERE, "marketplace"), "custom_components/marketplace", filter=skip_caches)
         for platform in PLATFORMS:   # the entities are the built-in ones
             code = f"from homeassistant.components.switcher_kis.{platform} import PARALLEL_UPDATES, async_setup_entry  # noqa: F401\n".encode()
             info = tarfile.TarInfo(f"{fake}/{platform}.py")
