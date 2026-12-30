@@ -106,7 +106,12 @@ class Manual(unittest.TestCase):
 
     def test_old_choices_are_dropped(self):
         what = saved(d2027_02_20=S, d2027_02_24=H, d2027_03_02=H)
-        self.assertEqual(K.choose(what, day("2027-03-02"), K.AUTO), {"2027-02-24": H, "2027-03-02": K.AUTO})
+        self.assertEqual(K.choose(what, day("2027-03-02"), S), {"2027-02-24": H, "2027-03-02": S})
+
+    def test_by_the_calendar_again(self):
+        self.assertEqual(K.choose(saved(d2027_03_02=H), day("2027-03-02"), K.AUTO), {})
+        eve = {"2027-03-01": K.SHABBAT_EVE}
+        self.assertEqual(K.choose({**saved(), "manual": eve}, day("2027-03-02"), K.AUTO), {**eve, "2027-03-02": K.AUTO})
 
 
 if __name__ == "__main__":

@@ -127,6 +127,7 @@ def reason(saved, day):
 
 
 def choose(saved, day, choice):
-    """The new "manual". The last days are kept, so what they were can still be told."""
-    kept = {d: c for d, c in saved["manual"].items() if d >= str(day - 7 * DAY)}
-    return {**kept, str(day): choice}
+    """The new "manual". The last days are kept, so what they were can still be told. AUTO is only kept after an eve that
+    was chosen, where it says that this isn't its holy day."""
+    kept = {d: c for d, c in saved["manual"].items() if d >= str(day - 7 * DAY) and d != str(day)}
+    return kept if choice == AUTO and kept.get(str(day - DAY)) not in AFTER_EVE else {**kept, str(day): choice}

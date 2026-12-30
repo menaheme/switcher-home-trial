@@ -586,10 +586,10 @@ async def not_for_others(ha):
     check("the coming days", ({"shabbat_eve", "shabbat", "holiday_eve", "holiday"} >= set(known["days"].values()), len(known["days"]) > 100), (True, True))
 
 
-async def say(ha, text, conversation=None):
+async def say(ha, text, conversation=None, language="he"):
     """As the home page sends it (talk.js): what is answered, whether that is a question, and the conversation's ID"""
     agent = next(e for e in (await ha.ws(type="get_states")) if e["entity_id"].startswith("conversation.") and e["entity_id"] != "conversation.home_assistant")["entity_id"]
-    answer = await ha.ws(type="conversation/process", text=text, language="he", agent_id=agent, **({"conversation_id": conversation} if conversation else {}))
+    answer = await ha.ws(type="conversation/process", text=text, language=language, agent_id=agent, **({"conversation_id": conversation} if conversation else {}))
     if "error" in answer:
         return answer["error"], None, None
     return answer["response"]["speech"].get("plain", {}).get("speech"), answer["continue_conversation"], answer["conversation_id"]
@@ -624,7 +624,7 @@ async def speaking(ha, acs):
     await ac_did("the AC off", f"תכבה את {its_name}", "off")
     _, question, talk = await ac_did("an AC, but not which", "תדליק את המזגן", None)
     check("it asks which", question, True)
-    said, question, _ = await ac_did("the answer to its question, as set for that AC", its_name, "ah21_f1", talk)
+    said, question, _ = await ac_did("the answer to its question, as set for that AC", its_name, "ar26_f1", talk)
     check("that ends the question", (question, "הדלקתי" in (said or "") or said), (False, True))
     await ac_did("and off", f"תכבה את {its_name}", "off")
     await did("the boiler for half an hour", "תדליק את הדוד לחצי שעה", [(BOILER, "on", 1800)], "הדלקתי")
@@ -634,7 +634,7 @@ async def speaking(ha, acs):
     reader = await someone(ha, "reader", "system-read-only")
     for what, text in (("a light", f"תדליק את {lamp}"), ("the boiler", "תדליק את הדוד"), ("an AC", f"תדליק את {its_name}")):
         await did(f"{what}, by someone who may only look", text, [], "לא הצלחתי", who=reader)
-    said, question, _ = await say(ha, "what time is it")
+    said, question, _ = await say(ha, "what time is it", language="en")
     check("Home Assistant's own assistant gets the rest", (any(c.isdigit() for c in said or "") or said, question), (True, False))
 
     async def hidden():
