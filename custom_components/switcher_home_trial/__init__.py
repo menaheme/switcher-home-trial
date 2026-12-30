@@ -15,6 +15,7 @@ from homeassistant.helpers import config_validation as cv, service
 from homeassistant.loader import async_get_integration
 
 from . import ac_commands, ac_settings, panels, setup_page
+from .care import Care, async_forget as async_forget_care, async_setup as async_setup_care
 from .const import DOMAIN, HAS_SETTINGS, SERVICE_TURN_ON_WITH
 from .days import Days, async_forget as async_forget_days
 
@@ -41,6 +42,7 @@ class Found:
     switches: dict = field(default_factory=dict)   # of the ACs
     boilers: dict = field(default_factory=dict)
     unusable: dict = field(default_factory=dict)   # why there is no switch (ac_commands.why_unusable)
+    care: Care | None = None
 
 
 async def async_setup(hass: HomeAssistant, config) -> bool:
@@ -49,13 +51,15 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
         required_features=[HAS_SETTINGS])
     setup_page.async_setup(hass)
     panels.async_setup(hass)
+    async_setup_care(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     days = Days(hass)
     await days.async_load()
-    entry.runtime_data = Found(days)
+    entry.runtime_data = Found(days, care=Care(hass, entry))
+    await entry.runtime_data.care.async_load()
     entry.async_on_unload(days.async_follow_the_clock())
     files = await _serve_files(hass)
     cards = f"{files}/home-cards.js"
@@ -63,19 +67,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     add_extra_js_url(hass, cards)
     entry.async_on_unload(lambda: remove_extra_js_url(hass, cards))
     await panels.async_show(hass, files)
+    entry.runtime_data.care.async_start()
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if entry.disabled_by:
         panels.async_hide(hass)
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        await entry.runtime_data.care.async_stop()
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     panels.async_hide(hass)
     await setup_page.async_forget(hass)
     await async_forget_days(hass)
+    await async_forget_care(hass)
 
 
 async def _serve_files(hass: HomeAssistant) -> str:

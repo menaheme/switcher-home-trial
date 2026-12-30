@@ -61,7 +61,9 @@
       "today": {
         "name": "Today is",
         "state": { "auto": "By the calendar", "regular": "Regular day", "shabbat_eve": "Shabbat eve", "shabbat": "Shabbat", "holiday_eve": "Holiday eve", "holiday": "Holiday" }
-      }
+      },
+      "guard": { "name": "Shabbat and holiday guard", "state": { "off": "Off", "watch": "Only watches", "keep": "Corrects" } },
+      "updates": { "name": "New versions", "state": { "off": "No messages", "tell": "Tells", "install": "Installs at night" } }
     },
     "sensor": {
       "day_type": {
@@ -75,7 +77,8 @@
       "holiday_eve": { "name": "Holiday eve" },
       "holiday": { "name": "Holiday" },
       "holy_day": { "name": "Shabbat or holiday" },
-      "holy_day_eve": { "name": "Eve of Shabbat or holiday" }
+      "holy_day_eve": { "name": "Eve of Shabbat or holiday" },
+      "guard_on_duty": { "name": "The guard is on duty" }
     },
     "calendar": {
       "holidays": { "name": "Holidays" }

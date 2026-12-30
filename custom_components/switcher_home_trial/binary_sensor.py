@@ -1,8 +1,12 @@
-"""One sensor for each kind of day, one for either kind of holy day and one for either eve: for automations and conditions."""
+"""One sensor for each kind of day, one for either kind of holy day and one for either eve: for automations and conditions.
+And one for whether the guard is on duty.
+"""
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from . import day_kinds
+from .const import SIGNAL_GUARD
 from .days import DayEntity
 
 PARALLEL_UPDATES = 0
@@ -18,7 +22,7 @@ SENSORS = {   # the kinds of day it is on for, and its icon
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities(DayIs(entry, key, *SENSORS[key]) for key in SENSORS)
+    async_add_entities([*(DayIs(entry, key, *SENSORS[key]) for key in SENSORS), OnDuty(entry)])
 
 
 class DayIs(DayEntity, BinarySensorEntity):
@@ -36,3 +40,25 @@ class DayIs(DayEntity, BinarySensorEntity):
             return None
         saved, today = self.days.saved, self.days.today
         return {"reason": day_kinds.reason(saved, today), "tomorrow_holy": day_kinds.kind(saved, today + day_kinds.DAY) in day_kinds.HOLY}
+
+
+class OnDuty(DayEntity, BinarySensorEntity):
+    """On from sunset on the eve until the holy day is over, when the guard watches or corrects. Which devices aren't as their
+    schedules left them is in it too."""
+
+    def __init__(self, entry):
+        super().__init__(entry, "guard_on_duty", "mdi:shield-home")
+        self._guard = entry.runtime_data.care.guard
+
+    async def async_added_to_hass(self):
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_GUARD, self.async_write_ha_state))
+
+    @property
+    def is_on(self):
+        return self._guard.on_duty
+
+    @property
+    def extra_state_attributes(self):
+        window = self._guard.window
+        return {"choice": self._guard.choice, "start": window and window.start, "end": window and window.end,
+                "wrong": self._guard.wrong, "left_alone": sorted({w["entity_id"] for w in self._guard.warnings if w["code"] == "not_understood"})}

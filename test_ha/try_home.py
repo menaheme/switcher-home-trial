@@ -1,4 +1,4 @@
-"""Tries the ACs, the boiler, the lamps and schedules in a running, new test Home Assistant that has the made-up Switcher (pack.py) and the
+"""Tries the ACs, the boiler, the lamps, schedules, the guard and updates in a running, new test Home Assistant that has the made-up Switcher (pack.py) and the
 Scheduler component. Run it inside Home Assistant's container:
 
     docker exec -i <container> python3 - < test_ha/try_home.py
@@ -35,6 +35,8 @@ SETUP = f"{PRODUCT}/setup"
 PAGES = {"switcher-home": "home", "switcher-home-timings": "timings", "switcher-home-setup": "setup"}
 FOR_ADMINISTRATORS = ["switcher-home-setup"]
 CONFIRMED = ["made-up device 1", "made-up device 2"]
+PHONE = "mobile_app_made_up"
+STOPPED = "Timings that stopped working"   # an alert's title (texts.py)
 failed = []
 
 
@@ -218,13 +220,18 @@ async def main():
         await acs.codes("an AC after that", "switch.turn_off", acs.switch["FUJI7001"], {"FUJI7001": "off"})
         await rooms_and_names(ha)
         await not_for_others(ha)
+        await phone(ha)
+        await updates(ha)
+        await daytime(ha)
         gone = await days(ha)
         renamed = await schedules(ha, acs)
+        await guard(ha, renamed)
 
         await ha.call("select.select_option", acs.season, option="heat")
         check("no errors in the log", await ha.errors(), [])
         await ha.restart()
         await until("the AC switches after a restart", acs.find, 60)
+        await cared_after_a_restart(ha)
         check("the season survives a restart", (await ha.state(acs.season))["state"], "heat")
         check("an AC's settings survive a restart", await acs.on_means("ELEC7001"), ("heat", 21, "low"))
         await repairs(ha, "the repair issues are there after a restart")
@@ -246,7 +253,8 @@ async def main():
 async def repairs(ha, what):
     issues = (await ha.ws(type="repairs/list_issues"))["issues"]
     got = {i["issue_id"]: (i["translation_key"], i["translation_placeholders"]["remote"]) for i in issues if i["domain"] == PRODUCT}
-    check(what, got, {f"ac-{ID[remote]}": (key, remote) for remote, key in UNUSABLE.items()})
+    devices = {i[1]: d["id"] for d in await ha.ws(type="config/device_registry/list") for i in d["identifiers"] if i[0] == SWITCHER}
+    check(what, got, {f"ac-{devices.get(ID[remote])}": (key, remote) for remote, key in UNUSABLE.items()})
 
 
 async def one_ac(acs):
@@ -559,6 +567,8 @@ async def not_for_others(ha):
     check("the guest is let in", (await guest.ws(type="auth/current_user")).get("is_admin"), False)
     for command, data in (("get", {}), ("save", {"devices": []}), ("flash", {"entity_id": await light_of(ha, LAMP)}), ("group", {"entity_id": []})):
         check(f"but not to {command}", (await guest.ws(type=f"{SETUP}/{command}", **data)).get("error"), "Unauthorized")
+    for command, data in (("get", {}), ("save", {"guard": "off"}), ("test", {"phones": []})):
+        check(f"nor to {command} what looks after the home", (await guest.ws(type=f"{PRODUCT}/care/{command}", **data)).get("error"), "Unauthorized")
     check("the guest has the other pages", sorted(path for path in await guest.ws(type="get_panels") if path in PAGES), sorted(set(PAGES) - set(FOR_ADMINISTRATORS)))
     known = await guest.ws(type=f"{PRODUCT}/home")
     check("and what they ask", known, await ha.ws(type=f"{PRODUCT}/home"))
@@ -567,6 +577,176 @@ async def not_for_others(ha):
           {"cool": (16, 30), "dry": (None, None)})
     check("each AC and no group", len(known["acs"]), len(USABLE))
     check("the coming days", ({"shabbat_eve", "shabbat", "holiday_eve", "holiday"} >= set(known["days"].values()), len(known["days"]) > 100), (True, True))
+
+
+async def care(ha, **choices):
+    """The overview that the setup page's step about looking after the home shows, after these choices."""
+    return await ha.ws(type=f"{PRODUCT}/care/{'save' if choices else 'get'}", **choices)
+
+
+def alerts():
+    """The titles of what the phone got."""
+    return [e["title"] for e in log() if e["what"] == "alert"]
+
+
+async def phone(ha):
+    seen = await care(ha)
+    check("at first the guard only watches, updates are only told about, and no phone is chosen", (seen["guard"]["choice"], seen["updates"]["choice"], seen["phones"]["chosen"]),
+          ("watch", "tell", []))
+    check("the phone is found", seen["phones"]["there"], [{"service": PHONE, "name": "made_up"}])
+    check("it is chosen", (await care(ha, phones=[PHONE]))["phones"]["chosen"], [PHONE])
+    check("a test is sent to it, and it says which one is gone", await ha.ws(type=f"{PRODUCT}/care/test", phones=[PHONE, "mobile_app_gone"]), {"failed": ["mobile_app_gone"]})
+    check("the phone got it", alerts(), ["A test"])
+
+
+async def move(ha, offset):
+    """The home to a place where it is this many hours later than UTC, and the sun sets at about 18:00."""
+    await ha.ws(type="config/core/update", time_zone=f"Etc/GMT{-offset:+d}", latitude=0, longitude=max(-180, min(180, 15 * offset)))
+    today = await until("the choice for today", lambda: entity(ha, "today"), 30)
+    await ha.call("select.select_option", today, option="auto")   # the days are looked at again
+
+
+async def entity(ha, key):
+    """The entity ID of one of the integration's own, once it is there."""
+    found = next((e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["platform"] == PRODUCT and e["unique_id"].endswith(f"-{key}")), None)
+    return found if found and (await ha.state(found)).get("state") not in (None, "unavailable") else None
+
+
+async def updates(ha):
+    """At night, with an update that was first seen a month ago."""
+    hour = datetime.now(ZoneInfo("UTC")).hour
+    await move(ha, 3 - hour if 3 - hour >= -12 else 27 - hour)
+    await ha.ws(type="backup/config/update", create_backup={"agent_ids": ["backup.local"]})
+    check("updates are installed at night", (await care(ha, updates="install"))["updates"]["choice"], "install")
+    entry = next(e["entry_id"] for e in await ha.ws(type="config_entries/get") if e["domain"] == PRODUCT)
+    await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by="user")
+    path, since = os.path.join(CONFIG, ".storage", f"{PRODUCT}.care"), (datetime.now(ZoneInfo("UTC")) - timedelta(days=30)).isoformat()
+    with open(path, encoding="utf-8") as file:
+        stored = json.load(file)
+    stored["data"]["updates"]["seen"]["card"] = {"version": "4.1.0", "since": since, "series": "4", "series_since": since}
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(stored, file)
+    await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by=None)
+    await until("the integration", lambda: entity(ha, "today"), 30)
+
+    zone = ZoneInfo((await ha.ws(type="get_config"))["time_zone"])
+    coming = [str(datetime.now(zone).date() + timedelta(days=n)) for n in range(3)]
+    kinds = (await ha.ws(type=f"{PRODUCT}/home"))["days"]
+    holy = any(kinds.get(date) in ("shabbat", "holiday") for date in coming)
+
+    async def looked():
+        seen = (await care(ha))["updates"]
+        return seen if (seen["why"] == "holy_day" if holy else seen["log"]) else None
+
+    print("      a holy day is near" if holy else "      no holy day is near", flush=True)
+    seen = await until("the update", looked, 330 if holy else 660)
+    installed = [e["at"] for e in log() if e["what"] == "installed"]
+    backups = [datetime.fromisoformat(b["date"]).timestamp() for b in (await ha.ws(type="backup/info"))["backups"]]
+    if holy:
+        check("nothing is installed near a holy day", (installed, backups), ([], []))
+    else:
+        check("the update is installed, and checked", [{k: e[k] for k in ("kind", "from", "to", "problems")} for e in seen["log"]],
+              [{"kind": "card", "from": "4.0.1", "to": "4.1.0", "problems": []}])
+        check("once, after one backup", (len(installed), len(backups), max(backups, default=0) < min(installed, default=0)), (1, 1, True))
+        check("nothing else waits", (seen["waiting"], seen["current"]), ([], None))
+    check("nobody is woken for it", alerts(), ["A test"])
+    await care(ha, updates="tell")
+
+
+async def daytime(ha):
+    """Far from midnight, from sunset, and from the hours in which phones are left alone."""
+    hour = datetime.now(ZoneInfo("UTC")).hour
+    await move(ha, max(12 - hour, -6) if hour < 21 else 35 - hour)
+
+
+async def guard(ha, renamed):
+    """A holiday on which a lamp isn't as its schedule left it."""
+    ids, zone, lamp = await day_entities(ha), ZoneInfo((await ha.ws(type="get_config"))["time_zone"]), await light_of(ha, "fa0007")
+    on_duty = await entity(ha, "guard_on_duty")
+
+    def switched():
+        return [e["value"] for e in log()[before:] if e["what"] == "command" and e["id"] == "fa0007"]
+
+    async def found():
+        return [{k: f[k] for k in ("entity_id", "want", "fixed", "failed", "gave_up")} | {"over": f["to"] is not None} for f in (await care(ha))["guard"]["found"]]
+
+    async def sensor():
+        state = await ha.state(on_duty)
+        return state["state"], state["attributes"]["wrong"]
+
+    check("the guard isn't on duty on an eve at noon", await sensor(), ("off", []))
+    before = len(log())
+    await ha.call("select.select_option", ids["today"], option="holiday")
+    at = datetime.now(zone) - timedelta(minutes=3)
+    slot = {"start": f"{at:%H:%M}:00", "conditions": [{"entity_id": ids["day_type"], "match_type": "is", "value": "holiday"}], "condition_type": "or",
+            "actions": [{"service": "light.turn_on", "entity_id": lamp}]}
+    await ha.http("/api/scheduler/add", {"name": "On holidays", "weekdays": ["daily"], "repeat_type": "repeat", "timeslots": [slot]})
+    wrong = {"entity_id": lamp, "want": "on", "fixed": 0, "failed": 0, "gave_up": False, "over": False}
+    await until("the guard", found, 240)
+    check("the guard sees that the lamp is off", await found(), [wrong])
+    check("it is on duty", await sensor(), ("on", [lamp]))
+    check("it keeps only what has a schedule for holidays", (await care(ha))["guard"]["kept"], [lamp])
+    check("watching, it switches nothing", switched(), [])
+
+    await care(ha, guard="keep")
+
+    async def over():
+        return all(f["over"] for f in await found())
+
+    await until("the correction", over, 240)
+    check("then it corrects it", await found(), [{**wrong, "fixed": 1, "over": True}])
+    check("with one command", (switched(), (await ha.state(lamp))["state"]), (["01"], "on"))
+    await diagnostics(ha)
+    schedule = next(s["schedule_id"] for s in await ha.ws(type="scheduler") if s.get("schedule_id") not in (None, renamed))
+    await ha.http("/api/scheduler/remove", {"schedule_id": schedule})
+
+    async def stopped():
+        return next((a for a in (await care(ha))["alerts"]["open"] if a["title"] == STOPPED), None)
+
+    alert = await until("the alert about the renamed schedule", stopped, 420)
+    check("the schedule that stopped is named", "- New name" in alert["text"])
+    await asyncio.sleep(65)
+    check("on a holiday the phone is left alone", alerts(), ["A test"])
+    await ha.call("select.select_option", ids["today"], option="shabbat_eve")
+
+    async def told():
+        return STOPPED in alerts()
+
+    await until("the phone", told, 130)
+    check("after it, it gets what waited, once", alerts().count(STOPPED), 1)
+    check("and the guard goes off duty", await sensor(), ("off", []))
+    await ha.call("light.turn_off", lamp)
+
+
+async def diagnostics(ha):
+    """The file for someone who helps: what is wrong is in it, and nothing says whose home it is."""
+    entry = next(e["entry_id"] for e in await ha.ws(type="config_entries/get") if e["domain"] == PRODUCT)
+    file = await ha.http(f"/api/diagnostics/config_entry/{entry}")
+    data = file.get("data", {})
+    check("the diagnostics: every device", (data.get("running"), len(data.get("devices", [])) >= len(ID)), (True, True))
+    check("the ACs' remotes", sorted(d["remote"] for d in data["devices"] if "remote" in d), sorted(ID))
+    check("which can't be controlled", sorted(d["remote"] for d in data["devices"] if "unusable" in d), sorted(UNUSABLE))
+    found = data["guard"]["found"]
+    check("what the guard found", ([f["fixed"] for f in found], [f["entity"] for f in found]), ([1], data["guard"]["kept"]))
+    check("the schedules, one without its switch", sorted(s["has_switch"] for s in data["schedules"]), [False, True])
+    devices = [d for d in await ha.ws(type="config/device_registry/list") if any(i[0] == SWITCHER for i in d["identifiers"])]
+    entities = [e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["platform"] in (PRODUCT, SWITCHER, "scheduler")]
+    private = {*entities, *ID.values(), LAMP, "Made-up room", "Top floor", "New name", "On holidays", PHONE, "127.0.0.1",
+               *(d[key] for d in devices for key in ("name", "name_by_user", "id") if d[key]), *(i[1] for d in devices for i in d["identifiers"] + d["connections"])}
+    text = json.dumps(data, ensure_ascii=False)
+    check("no names, IDs or addresses", [p for p in private if p in text], [])
+    text = json.dumps(file["issues"], ensure_ascii=False)
+    check("nor in the repair issues", [i for i in [*ID.values(), *(d["name"] for d in devices)] if i in text], [])
+
+
+async def cared_after_a_restart(ha):
+    async def shown():
+        return STOPPED in [n["title"] for n in await ha.ws(type="persistent_notification/get")]
+
+    check("what is wrong is shown again after a restart", await until("the notification", shown, 60))
+    seen = await care(ha)
+    check("the guard's choice and what it found, and the phone, survive a restart",
+          (seen["guard"]["choice"], [f["fixed"] for f in seen["guard"]["found"]], seen["phones"]["chosen"]), ("keep", [1], [PHONE]))
 
 
 async def day_entities(ha):
@@ -707,11 +887,11 @@ async def removed(ha):
     await panels(ha, False, "they go when the integration is disabled")
     await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by=None)
     await panels(ha, True, "and come back")
-    stored = [os.path.join(CONFIG, ".storage", f"{PRODUCT}.{name}") for name in ("setup", "days")]
-    check("what it remembers is stored", [os.path.exists(path) for path in stored], [True, True])
+    stored = [os.path.join(CONFIG, ".storage", f"{PRODUCT}.{name}") for name in ("setup", "days", "care")]
+    check("what it remembers is stored", [os.path.exists(path) for path in stored], [True] * 3)
     await ha.http(f"/api/config/config_entries/entry/{entry}", method="DELETE")
     await panels(ha, False, "they go when the integration is removed")
-    check("with what it remembered", [os.path.exists(path) for path in stored], [False, False])
+    check("with what it remembered", [os.path.exists(path) for path in stored], [False] * 3)
     check("and its entities", [e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["platform"] == PRODUCT], [])
 
 

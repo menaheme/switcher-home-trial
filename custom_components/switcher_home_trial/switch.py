@@ -34,6 +34,7 @@ BOILERS = (DeviceCategory.WATER_HEATER, DeviceCategory.HEATER)
 
 async def async_setup_entry(hass, entry, async_add_entities):
     acs, boilers, unusable = entry.runtime_data.switches, entry.runtime_data.boilers, entry.runtime_data.unusable
+    issues = set()
 
     def device_of(coordinator):
         return dr.async_get(hass).async_get_device_by_identifier((SWITCHER, coordinator.device_id), coordinator.config_entry.entry_id)
@@ -55,10 +56,11 @@ async def async_setup_entry(hass, entry, async_add_entities):
             return
         acs[coordinator.device_id] = ac = AcSwitch(entry, coordinator)
         ac.remote = await async_get_breeze_remote(hass, coordinator.name, coordinator.data.remote_id)
-        issue = f"ac-{coordinator.device_id}"
+        issue = f"ac-{device_of(coordinator).id}"   # Home Assistant puts it in the diagnostics, so not the Switcher's own ID
         if reason := ac_commands.why_unusable(ac.remote):
             del acs[coordinator.device_id]
             unusable[coordinator.device_id] = reason
+            issues.add(issue)
             ir.async_create_issue(
                 hass, DOMAIN, issue, is_fixable=False, severity=ir.IssueSeverity.WARNING, translation_key=f"ac_{reason}",
                 translation_placeholders={"name": coordinator.name, "remote": coordinator.data.remote_id})
@@ -70,8 +72,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
     @callback
     def forget_issues():
-        for device_id in unusable:
-            ir.async_delete_issue(hass, DOMAIN, f"ac-{device_id}")
+        for issue in issues:
+            ir.async_delete_issue(hass, DOMAIN, issue)
 
     entry.async_on_unload(forget_issues)
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DEVICE_ADD, found))

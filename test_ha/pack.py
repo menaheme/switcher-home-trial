@@ -1,5 +1,5 @@
-"""Writes a tar for a test Home Assistant's configuration folder to stdout: the integration, and the made-up Switcher that hides the
-built-in one. Afterwards, copy translations, icons.json and services.yaml from the built-in switcher_kis folder next to it.
+"""Writes a tar for a test Home Assistant's configuration folder to stdout: the integration, the made-up Switcher that hides the
+built-in one, and a made-up Marketplace with one update. Afterwards, copy translations, icons.json and services.yaml from the built-in switcher_kis folder next to it.
 
 Never unpack it on a Home Assistant that controls a home: the made-up Switcher would replace the real one.
 """
@@ -23,6 +23,7 @@ def pack(out):
         fake = "custom_components/switcher_kis"
         tar.add(os.path.join(HERE, "switcher_kis"), fake, filter=skip_caches)
         tar.add(os.path.join(HERE, "..", "tests", "homes.py"), f"{fake}/homes.py")
+        tar.add(os.path.join(HERE, "hacs"), "custom_components/hacs", filter=skip_caches)
         for platform in PLATFORMS:   # the entities are the built-in ones
             code = f"from homeassistant.components.switcher_kis.{platform} import PARALLEL_UPDATES, async_setup_entry  # noqa: F401\n".encode()
             info = tarfile.TarInfo(f"{fake}/{platform}.py")

@@ -1,0 +1,8 @@
+{
+  "domain": "hacs",
+  "name": "Made-up Marketplace",
+  "codeowners": [],
+  "documentation": "https://github.com/menaheme/switcher-home-trial",
+  "iot_class": "calculated",
+  "version": "0.0.0"
+}

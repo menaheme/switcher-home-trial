@@ -1,6 +1,7 @@
 """What is saved about the days, and what their entities share. The rules are in day_kinds.py."""
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.entity import Entity
@@ -18,6 +19,20 @@ def _store(hass):
 
 async def async_forget(hass: HomeAssistant) -> None:
     await _store(hass).async_remove()
+
+
+def unique_id(entry, key):
+    return f"{entry.entry_id}-{key}"
+
+
+def entity_ids(hass, entry):
+    """{key: entity ID} of the day entities that a schedule can ask"""
+    registry, found = er.async_get(hass), {}
+    for domain, keys in {"sensor": ["day_type"], "binary_sensor": [*list(day_kinds.KINDS)[1:], "holy_day", "holy_day_eve"]}.items():
+        for key in keys:
+            if entity_id := registry.async_get_entity_id(domain, DOMAIN, unique_id(entry, key)):
+                found[key] = entity_id
+    return found
 
 
 class Days:
@@ -60,7 +75,7 @@ class DayEntity(Entity):
     def __init__(self, entry, key, icon):
         self.days = entry.runtime_data.days
         self._attr_translation_key = key
-        self._attr_unique_id = f"{entry.entry_id}-{key}"
+        self._attr_unique_id = unique_id(entry, key)
         self._attr_icon = icon
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, "days")}, translation_key="days", entry_type=DeviceEntryType.SERVICE)
 

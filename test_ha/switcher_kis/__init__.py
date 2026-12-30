@@ -7,7 +7,8 @@ nothing is ever sent to, or listened for on, the network.
 Every IR code and power change is added to made_up_switcher.jsonl in the configuration folder. A boiler turns itself off after the time that
 came with "on", or after its own "auto shutdown".
 As real devices do, they keep their state when the integration is reloaded; when Home Assistant restarts they start again.
-The action switcher_kis.made_up_unplug makes devices stop answering and reporting.
+The action switcher_kis.made_up_unplug makes devices stop answering and reporting. The action notify.mobile_app_made_up is a phone:
+what is sent to it is noted there too.
 
 With a made_up_home.json in the configuration folder (such as test_ha/owner_home.json) the devices are those in it, without rooms in Home
 Assistant, as an owner finds them. What each one does is written to www/made_up_house.json, which test_ha/house.html (also put in www) shows.
@@ -55,7 +56,18 @@ def by_value(kind, value):
 
 async def async_setup(hass, config):
     async_setup_services(hass)
+
+    async def alert(call):
+        line = {"at": round(time.time(), 2), "id": None, "what": "alert", "title": call.data["title"], "message": call.data["message"]}
+        await hass.async_add_executor_job(add_line, hass, json.dumps(line, ensure_ascii=False))
+
+    hass.services.async_register("notify", "mobile_app_made_up", alert)
     return True
+
+
+def add_line(hass, line):
+    with open(hass.config.path(LOG), "a", encoding="utf-8") as file:
+        file.write(line + "\n")
 
 
 async def async_setup_entry(hass, entry):

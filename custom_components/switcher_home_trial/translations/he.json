@@ -61,7 +61,9 @@
       "today": {
         "name": "היום הוא",
         "state": { "auto": "לפי היומן", "regular": "יום רגיל", "shabbat_eve": "ערב שבת", "shabbat": "שבת", "holiday_eve": "ערב חג", "holiday": "חג" }
-      }
+      },
+      "guard": { "name": "שומר שבת וחג", "state": { "off": "כבוי", "watch": "רק עוקב", "keep": "מתקן" } },
+      "updates": { "name": "עדכוני גרסה", "state": { "off": "בלי הודעות", "tell": "רק מודיע", "install": "מתקין בלילה" } }
     },
     "sensor": {
       "day_type": {
@@ -75,7 +77,8 @@
       "holiday_eve": { "name": "ערב חג" },
       "holiday": { "name": "חג" },
       "holy_day": { "name": "שבת או חג" },
-      "holy_day_eve": { "name": "ערב שבת או חג" }
+      "holy_day_eve": { "name": "ערב שבת או חג" },
+      "guard_on_duty": { "name": "השומר פועל עכשיו" }
     },
     "calendar": {
       "holidays": { "name": "חגים" }

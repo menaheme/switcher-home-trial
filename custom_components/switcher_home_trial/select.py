@@ -1,18 +1,21 @@
-"""The choices for the whole home: the ACs' season, and what today is."""
+"""The choices for the whole home: the ACs' season, what today is, and what the guard and the updates do."""
 
 from homeassistant.components.select import SelectEntity
-from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 
-from . import day_kinds
+from . import care, day_kinds
 from .ac_settings import COOL, SEASONS
-from .const import CONF_SEASON, SIGNAL_SEASON
+from .const import (
+    CONF_GUARD, CONF_SEASON, CONF_UPDATES, GUARD_CHOICES, GUARD_WATCH, SIGNAL_GUARD, SIGNAL_SEASON, SIGNAL_UPDATES, UPDATES_CHOICES, UPDATES_TELL)
 from .days import DayEntity
 
 PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([Season(entry), Today(entry)])
+    async_add_entities([
+        Season(entry), Today(entry), Choice(entry, CONF_GUARD, GUARD_CHOICES, GUARD_WATCH, SIGNAL_GUARD, "mdi:shield-home"),
+        Choice(entry, CONF_UPDATES, UPDATES_CHOICES, UPDATES_TELL, SIGNAL_UPDATES, "mdi:update")])
 
 
 class Season(SelectEntity):
@@ -54,3 +57,25 @@ class Today(DayEntity, SelectEntity):
 
     async def async_select_option(self, option):
         await self.days.async_change(manual=day_kinds.choose(self.days.saved, self.days.today, option))
+
+
+class Choice(SelectEntity):
+    """One of the integration's options that can be chosen here and on the setup page"""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    def __init__(self, entry, key, options, usual, signal, icon):
+        self._entry, self._usual, self._signal = entry, usual, signal
+        self._attr_translation_key, self._attr_options, self._attr_icon = key, list(options), icon
+        self._attr_unique_id = f"{entry.entry_id}-{key}"
+
+    @property
+    def current_option(self):
+        return self._entry.options.get(self.translation_key, self._usual)
+
+    async def async_select_option(self, option):
+        care.async_choose(self.hass, self._entry, **{self.translation_key: option})
+
+    async def async_added_to_hass(self):
+        self.async_on_remove(async_dispatcher_connect(self.hass, self._signal, self.async_write_ha_state))
