@@ -425,7 +425,7 @@ async def panels(ha, there, what):
 
 async def setup_page(ha, acs):
     known = await ha.ws(type=f"{SETUP}/get")
-    check("nothing was confirmed yet", (known["loaded"], known["devices"], known["skipped"]), (True, [], []))
+    check("nothing was confirmed yet", (known["loaded"], known["devices"], known["skipped"], known["live"]), (True, [], [], []))
     check("the ACs that can't be controlled", {r: f"ac_{known['acs'][i]['unusable']}" for r, i in acs.climate.items() if known["acs"][i]["unusable"]},
           {r: why for r, why in UNUSABLE.items() if why != "ac_no_codes"})
     names = {d["id"]: d["identifiers"] for d in await ha.ws(type="config/device_registry/list")}
@@ -435,8 +435,9 @@ async def setup_page(ha, acs):
     ac = acs.climate["ELEC7001"]
     await ha.ws(type=f"{SETUP}/save", devices=CONFIRMED)
     await ha.ws(type=f"{SETUP}/save", skipped=["acs"])
+    await ha.ws(type=f"{SETUP}/save", live=CONFIRMED[:1])
     known = await ha.ws(type=f"{SETUP}/save", ac={"entity_id": ac, "checked": {"on": True, "off": False}})
-    check("each is saved, and the others stay", (known["devices"], known["skipped"], known["acs"][ac]["checked"]), (CONFIRMED, ["acs"], {"on": True, "off": False}))
+    check("each is saved, and the others stay", (known["devices"], known["skipped"], known["live"], known["acs"][ac]["checked"]), (CONFIRMED, ["acs"], CONFIRMED[:1], {"on": True, "off": False}))
     text = (await ha.ws(type=f"{SETUP}/save", ac={"entity_id": "light.no_such", "checked": {}})).get("error")
     check("a check of something else is refused", text, "Not a Switcher device")
     check("the backup's settings are where the page reads them", (await ha.ws(type="backup/config/info"))["config"]["schedule"]["recurrence"], "never")

@@ -1,13 +1,15 @@
-// The setup page (switcher-home-trial-setup): six steps that can be done in any order, left and reopened at any time.
+// The setup page (switcher-home-trial-setup): eight steps that can be done in any order, left and reopened at any time.
 // Everything is a suggestion until someone confirms it. What is done is read from Home Assistant each time; only what can't
 // be read there is remembered, by setup_page.py. Adding a room or a device later is done on the same page.
 
 import { PRODUCT, SWITCHER, areaOf, dayEntities, nameOf } from "./discover.js";
 import { GONE, PAGE_STYLE, Page, el } from "./page.js";
 import { sameName, suggestRoom } from "./rooms.js";
+import { listAll } from "./schedules.js";
 import { createGroup, hide, ownerOf, putInRoom, removeGroup, roomNamed, schedulesOf, setMembers, update } from "./setup-actions.js";
+import { entitiesOf } from "./timing-model.js";
 
-const STEPS = ["check", "devices", "names", "acs", "groups", "days"];
+const STEPS = ["check", "devices", "names", "acs", "groups", "days", "timings", "live"];
 const KINDS = ["light", "ac", "boiler", "plug", "cover"];
 const DAY_KINDS = ["regular", "shabbat_eve", "shabbat", "holiday_eve", "holiday"];   // as in day_kinds.py
 const NEEDS = [2026, 12];          // Home Assistant's version
@@ -15,12 +17,13 @@ const AC_REST_MS = 60000;          // from off to on again
 const YEAR_MS = 365 * 86400000;
 const SEEN = `${PRODUCT}-setup-step`;
 const PRODUCT_LINK = `/config/integrations/integration/${PRODUCT}`;
+const TIMINGS_LINK = "/switcher-home-timings";   // panels.py
 
 const TEXT = {
   he: {
     title: "הגדרת הבית", steps: "שלבים", next: "הבא", back: "הקודם", done: "בוצע",
-    short: { check: "בדיקה", devices: "מכשירים", names: "חדרים", acs: "מזגנים", groups: "קבוצות", days: "שבת וחג" },
-    long: { check: "בדיקה לפני שמתחילים", devices: "המכשירים שנמצאו", names: "שמות וחדרים", acs: "בדיקת המזגנים", groups: "קבוצות", days: "שבתות וחגים" },
+    short: { check: "בדיקה", devices: "מכשירים", names: "חדרים", acs: "מזגנים", groups: "קבוצות", days: "שבת וחג", timings: "תזמונים", live: "מעבר" },
+    long: { check: "בדיקה לפני שמתחילים", devices: "המכשירים שנמצאו", names: "שמות וחדרים", acs: "בדיקת המזגנים", groups: "קבוצות", days: "שבתות וחגים", timings: "תזמונים", live: "מעבר מהאפליקציה של Switcher" },
     ok: "תקין", bad: "צריך טיפול", unknown: "לא ניתן לבדוק", wait: "בודק…",
     checks: {
       version: ["Home Assistant מעודכן", "צריך גרסה 2026.12 או חדשה יותר.", "לעדכונים"],
@@ -67,12 +70,18 @@ const TEXT = {
     holidays: "החגים בשנה הקרובה", noHolidays: "אין חגים ביומן.", calendar: "ליומן",
     calendarHelp: "אפשר להוסיף, לשנות או למחוק ימים ביומן \"חגים\". כל אירוע ביומן הזה הופך את הימים שלו לחג. אירוע חוזר לא נתמך: מוסיפים כל יום בנפרד.",
     daysMissing: "עוד לא מוכן. אם זה נשאר כך, פתחו את התוסף ובדקו שהישויות של \"שבת וחגים\" פעילות.", toProduct: "לתוסף",
+    timingsHelp: "פתחו את האפליקציה של Switcher, ועברו על התזמונים של כל מכשיר. כל תזמון שרוצים להשאיר מוסיפים כאן, בדף התזמונים.",
+    timings: (n) => (n === 1 ? "תזמון אחד" : `${n} תזמונים`), noTimings: "אין תזמון", toTimings: "לדף התזמונים",
+    noneNeeded: "לא צריך תזמונים בבית הזה", noneChosen: "בחרתם שלא צריך תזמונים.", needScheduler: "קודם צריך להתקין את רכיב התזמונים.", toCheck: "לבדיקה",
+    liveHelp: "כדי ששום מכשיר לא יופעל פעמיים: כבו באפליקציה של Switcher את התזמונים של כל מכשיר, ואז סמנו אותו כאן. מכשיר בלי תזמון כאן לא יופעל לבד. את ההגבלה של זמן הדוד באפליקציה השאירו פעילה.",
+    liveAsk: "התזמונים שלהם באפליקציה כבויים", allLive: "כולם כבויים", offHere: (n) => (n === 1 ? "אחד כבוי" : `${n} כבויים`),
+    stays: "אלה נשארים באפליקציה, כי אי אפשר לשלוט בהם מכאן:",
     finished: "ההגדרה הושלמה. חזרו לכאן כדי להוסיף מכשיר או חדר.", left: (steps) => `עוד לא הושלם: ${steps}`,
   },
   en: {
     title: "Home setup", steps: "Steps", next: "Next", back: "Back", done: "done",
-    short: { check: "Check", devices: "Devices", names: "Rooms", acs: "ACs", groups: "Groups", days: "Shabbat" },
-    long: { check: "Before you start", devices: "Devices found", names: "Names and rooms", acs: "Check the ACs", groups: "Groups", days: "Shabbat and holidays" },
+    short: { check: "Check", devices: "Devices", names: "Rooms", acs: "ACs", groups: "Groups", days: "Shabbat", timings: "Timings", live: "Go live" },
+    long: { check: "Before you start", devices: "Devices found", names: "Names and rooms", acs: "Check the ACs", groups: "Groups", days: "Shabbat and holidays", timings: "Timings", live: "Move over from the Switcher app" },
     ok: "OK", bad: "Needs attention", unknown: "Couldn't be checked", wait: "Checking…",
     checks: {
       version: ["Home Assistant is up to date", "Version 2026.12 or newer is needed.", "Updates"],
@@ -119,12 +128,19 @@ const TEXT = {
     holidays: "Holidays in the coming year", noHolidays: "There are no holidays in the calendar.", calendar: "Open the calendar",
     calendarHelp: "Days can be added, changed and removed in the calendar \"Holidays\". Every event in that calendar makes its days a holiday. Repeating events aren't supported: add each day by itself.",
     daysMissing: "Not ready yet. If it stays like this, open the integration and check that the entities of \"Shabbat and holidays\" are enabled.", toProduct: "Open it",
+    timingsHelp: "Open the Switcher app, and go over each device's timings. Add every timing that you want to keep here, on the Timings page.",
+    timings: (n) => (n === 1 ? "1 timing" : `${n} timings`), noTimings: "No timing", toTimings: "To the Timings page",
+    noneNeeded: "This home needs no timings", noneChosen: "You chose that no timings are needed.", needScheduler: "The Scheduler has to be installed first.", toCheck: "To the check",
+    liveHelp: "So that nothing is switched twice: turn off each device's timings in the Switcher app, and then tick it here. A device without a timing here won't be switched by itself. Leave the app's limit on how long the boiler stays on.",
+    liveAsk: "Their timings in the app are off", allLive: "All of them are off", offHere: (n) => `${n} off`,
+    stays: "These stay in the app, because they can't be controlled from here:",
     finished: "Setup is finished. Come back here to add a device or a room.", left: (steps) => `Not finished yet: ${steps}`,
   },
 };
 
 const LOOK = `${PAGE_STYLE}
-  nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  @media (min-width: 600px) { nav { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
   nav button { display: grid; gap: 1px; place-content: center; justify-items: center; min-height: 52px; padding: 2px; font-size: 13px; }
   nav button[aria-current] { border-color: var(--primary-color); color: var(--primary-color); font-weight: 600; }
   nav .mark { height: 14px; font-size: 12px; line-height: 14px; }`;
@@ -138,6 +154,7 @@ class SetupPage extends Page {
   drafts = new Map();     // device or suggestion -> { name?, room?, other? }: typed or chosen, not saved yet
   sent = new Map();       // AC -> the step that was sent, until someone says what it did
   offAt = new Map();      // AC -> when it was turned off here
+  ticked = null;          // the devices ticked in the last step, until that is saved
   form = null;            // the group that is being made or edited: { was?, kind, name, room, members, asking? }
 
   set hass(hass) {
@@ -176,6 +193,22 @@ class SetupPage extends Page {
     this.ask();
     this._hass.callWS({ type: "backup/config/info" }).then((r) => r.config.schedule.recurrence !== "never" || "bad", () => "unknown")
       .then((backup) => { this.backup = backup; this.draw(); });
+    this.askSchedules();
+  }
+
+  // `schedules`: undefined until there is an answer, and null when they can't be read
+  async askSchedules() {
+    let found = null;
+    this.problems.delete("timings");
+    if (this.hasScheduler) {
+      try {
+        found = (await listAll(this._hass)).filter((s) => s.schedule_id && s.timeslots?.length);
+      } catch (e) {
+        this.problems.set("timings", this.why(e));
+      }
+    }
+    this.schedules = found;
+    this.draw();
   }
 
   async askHolidays() {
@@ -235,6 +268,22 @@ class SetupPage extends Page {
       .map((d) => ({ id: d.id, name: d.name_by_user || d.name, area: d.area_id }));
   }
 
+  get hasScheduler() { return !!this._hass.config?.components?.includes("scheduler"); }
+
+  // Those that switch the device, by itself or in a group
+  timingsOf(device) {
+    const own = this.items.filter((i) => !i.members && this._hass.entities[i.id]?.device_id === device).map((i) => i.id);
+    const switches = this.items.filter((i) => own.includes(i.id) || i.members?.some((id) => own.includes(id))).flatMap((i) => [i.id, i.entity]);
+    return (this.schedules || []).filter((s) => entitiesOf(s).some((id) => switches.includes(id)));
+  }
+
+  // [those that can be controlled from here, those that can't]
+  controlled() {
+    const not = new Set([...this.known.without_codes, ...Object.keys(this.known.acs).filter((id) => this.known.acs[id].unusable).map((id) => this._hass.entities[id]?.device_id)]);
+    const all = this.devices();
+    return [all.filter((d) => !not.has(d.id)), all.filter((d) => not.has(d.id))];
+  }
+
   checks() {
     const { config = {} } = this._hass, components = config.components || [];
     const [year, month] = (config.version || "").split(".").map(Number);
@@ -243,7 +292,7 @@ class SetupPage extends Page {
       ["version", year > NEEDS[0] || (year === NEEDS[0] && month >= NEEDS[1]), "/config/updates"],
       ["devices", this.devices().length > 0, "/config/integrations/dashboard"],
       ["loaded", this.known.loaded, PRODUCT_LINK],
-      ["scheduler", components.includes("scheduler"), components.includes("hacs") && "/hacs"],
+      ["scheduler", this.hasScheduler, components.includes("hacs") && "/hacs"],
       ["place", !!placed, "/config/general"],
       ["backup", this.backup ?? "wait", "/config/backup"],
     ].map(([id, ok, link]) => ({ id, link, state: ok === true ? "ok" : ok || "bad" }));
@@ -258,6 +307,11 @@ class SetupPage extends Page {
       return all.length > 0 && all.every((d) => this.known.devices.includes(d.id));
     }
     if (step === "days") return DAY_KINDS.includes(this._hass.states[dayEntities(this._hass).day_type]?.state);
+    if (step === "timings") return !!this.schedules?.length || this.known.skipped.includes("timings");
+    if (step === "live") {
+      const [ours] = this.controlled();
+      return ours.length > 0 && ours.every((d) => this.live().includes(d.id));
+    }
     if (!this.items.length) return false;
     if (step === "names") return this.named().every((i) => ownerOf(this._hass, i.id).area) && !this.changes().length;
     if (step === "acs") return this.acs.every((ac) => this.acLook(ac).done);
@@ -266,6 +320,7 @@ class SetupPage extends Page {
 
   go(step) {
     this.step = step;
+    if (["timings", "live"].includes(step)) this.askSchedules();   // they are changed on another page
     try { localStorage.setItem(SEEN, step); } catch { /* it opens at the first step that isn't done */ }
     this.draw();
     this.shadowRoot.querySelector("h2.step").focus({ preventScroll: true });
@@ -509,7 +564,7 @@ class SetupPage extends Page {
 
   build() {
     const t = this.t, page = el("div", { className: "page" }, ...this.header(t.title));
-    if (!this.known || (!this.step && this.backup === undefined)) {
+    if (!this.known || (!this.step && (this.backup === undefined || this.schedules === undefined))) {
       const problem = this.problem("known");
       page.append(...(problem.length ? [...problem, this.button("retry", t.retry, () => this.askAll())] : [el("p", { textContent: t.loading })]));
       return page;
@@ -527,6 +582,10 @@ class SetupPage extends Page {
     nav.setAttribute("aria-label", t.steps);
     page.append(nav, el("h2", { className: "step", tabIndex: -1, textContent: t.long[this.step] }), ...this.problem("known"), ...this[`${this.step}Step`]());
     if (blocked) page.append(el("p", { className: "soft", textContent: t.needDevices }));
+    if (at === STEPS.length - 1) {
+      const left = STEPS.filter((s) => !this.isDone(s));
+      page.append(left.length ? el("p", { textContent: t.left(left.map((s) => t.short[s]).join(", ")) }) : el("p", { className: "good", textContent: `✓ ${t.finished}` }));
+    }
     page.append(el("div", { className: "ends" },
       at ? this.button("back", t.back, () => this.go(STEPS[at - 1])) : el("span"),
       ...(at < STEPS.length - 1 ? [this.button("next", t.next, () => this.go(STEPS[at + 1]), { disabled: blocked, main: this.isDone(this.step) })] : [])));
@@ -769,8 +828,68 @@ class SetupPage extends Page {
       else if (!events.length) events.push(this.row("holidays", soft(this.holidays ? t.noHolidays : t.loading)));
       parts.push(this.section(t.holidays, events), soft(t.calendarHelp), el("div", {}, this.link("/calendar", t.calendar)));
     }
-    const left = STEPS.filter((s) => !this.isDone(s));
-    parts.push(left.length ? el("p", { textContent: t.left(left.map((s) => t.short[s]).join(", ")) }) : el("p", { className: "good", textContent: `✓ ${t.finished}` }));
+    return parts;
+  }
+
+  // --- timings, and moving over from the app ---
+
+  live() { return this.ticked || this.known.live; }
+
+  // Several can be ticked while the first is still being saved, so each time the whole list is sent
+  async tickLive(devices, yes) {
+    const sent = this.ticked = [...this.live().filter((id) => !devices.includes(id)), ...(yes ? devices : [])];
+    this.problems.delete("live");
+    this.draw();
+    try {
+      await this.save({ live: sent });
+    } catch (e) {
+      if (this.ticked === sent) this.problems.set("live", this.why(e));
+    }
+    if (this.ticked === sent) this.ticked = null;
+    this.draw();
+  }
+
+  timingsStep() {
+    const t = this.t, soft = (text) => el("p", { className: "soft", textContent: text }), declined = this.known.skipped.includes("timings");
+    if (!this.hasScheduler) return [el("p", { textContent: t.needScheduler }), el("div", {}, this.button("to-check", t.toCheck, () => this.go("check")))];
+    const open = this.link(TIMINGS_LINK, t.toTimings);
+    open.dataset.id = "to-timings";
+    const parts = [soft(t.timingsHelp), el("div", {}, open), ...this.problem("timings")];
+    if (this.problems.has("timings")) parts.push(el("div", {}, this.button("retry-timings", t.retry, () => this.askSchedules())));
+    else if (!this.schedules) parts.push(soft(t.loading));
+    else {
+      parts.push(this.section(null, this.controlled()[0].map((d) => {
+        const found = this.timingsOf(d.id);
+        return this.row(d.id, el("div", { className: "line" }, el("span", { className: "name", textContent: d.name }),
+          el("span", { className: "state", textContent: found.length ? t.timings(found.length) : t.noTimings })), ...(found.length ? [soft(found.map((s) => s.name).join(", "))] : []));
+      })));
+      if (!this.schedules.length) {
+        parts.push(...(declined ? [el("p", { className: "good", textContent: `✓ ${t.noneChosen}` })] : []), ...this.problem("none-needed"),
+          el("div", {}, this.button("none-needed", declined ? t.cancel : t.noneNeeded, () => this.run("none-needed", () => this.decline("timings", !declined)), { busy: this.working.has("none-needed") })));
+      }
+    }
+    return parts;
+  }
+
+  liveStep() {
+    const t = this.t, soft = (text) => el("p", { className: "soft", textContent: text }), [ours, others] = this.controlled(), live = this.live();
+    const row = (d) => {
+      const box = el("input", { type: "checkbox", defaultChecked: live.includes(d.id) }), found = this.timingsOf(d.id), off = found.filter((s) => !s.enabled).length;
+      box.dataset.id = `live-${d.id}`;
+      box.addEventListener("change", () => this.tickLive([d.id], box.checked));
+      const here = found.length ? [t.timings(found.length), off && t.offHere(off)].filter(Boolean).join(", ") : this.schedules ? t.noTimings : "";
+      return this.row(d.id, el("div", { className: "line" }, el("label", { className: "tick" }, box, d.name), el("span", { className: "state", textContent: here })));
+    };
+    const parts = [soft(t.liveHelp)];
+    if (ours.length) {
+      parts.push(this.section(t.liveAsk, ours.map(row)), ...this.problem("live"));
+      if (ours.some((d) => !live.includes(d.id))) {
+        const all = this.button("all-live", t.allLive, () => this.tickLive(ours.map((d) => d.id), true));
+        all.classList.add("wide");
+        parts.push(all);
+      }
+    }
+    if (others.length) parts.push(soft(`${t.stays} ${others.map((d) => d.name).join(", ")}`));
     return parts;
   }
 

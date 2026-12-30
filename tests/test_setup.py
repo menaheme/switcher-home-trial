@@ -89,12 +89,18 @@ class Setup(browser.PageTest):
                 for _ in range(rooms + (acs > 1)):
                     self.page.locator("[data-id^='create-']").first.click()
                     self.until(f"() => {IDLE}")
+                self.tap("next", "next")
+                self.tap("none-needed")
+                self.until("() => FakeHA.known.skipped.includes('timings')")
                 self.tap("next")
+                self.shot(f"setup-live-{language}-{rooms}")
+                self.fits()
+                self.tap("all-live")
                 self.seen(home.t("ההגדרה הושלמה", "Setup is finished"))
                 self.assertEqual(self.at("next").count(), 0)
                 self.fits()
                 self.shot(f"setup-end-{language}-{rooms}")
-                self.assertEqual(self.done(), ["check", "devices", "names", "acs", "groups", "days"])
+                self.assertEqual(self.done(), ["check", "devices", "names", "acs", "groups", "days", "timings", "live"])
                 found = self.js("() => P.discover(FakeHA.hass)")
                 self.assertEqual([[i["kind"] for i in r["items"]].count("light_group") for r in found["rooms"]], [1] * rooms)
                 self.assertEqual([len(g["members"]) for g in found["whole"]], [acs] * (acs > 1))
@@ -248,8 +254,8 @@ class Setup(browser.PageTest):
         self.until("() => !document.querySelector('%s').shadowRoot.querySelector(\"[data-id^='create-']\")" % PAGE)
         groups = [[i["name"], i["area"]] for r in self.js("() => P.discover(FakeHA.hass)")["rooms"] for i in r["items"] if i["kind"] == "light_group"]
         self.assertIn(["Desk", "study"], groups)
-        self.go("days")
-        self.seen("Not finished yet: Devices")
+        self.go("live")
+        self.seen("Not finished yet: Devices, Timings, Go live")
 
     def group(self, name):
         """[its ID, its room, its members], as the pages find it."""
@@ -374,8 +380,61 @@ class Setup(browser.PageTest):
         self.assertEqual(len(self.group("All garden")[2]), 2)
 
     def test_last_step_says_what_is_left(self):
-        self.show(homes.fresh("he", 2, 2), "days")
-        self.seen("עוד לא הושלם: מכשירים, חדרים, מזגנים, קבוצות")
+        self.show(homes.fresh("he", 2, 2), "live")
+        self.seen("עוד לא הושלם: מכשירים, חדרים, מזגנים, קבוצות, תזמונים, מעבר")
+
+    SCHEDULE = """FakeHA.schedules = [['1', 'Evening', 'light.garden_all', true], ['2', 'Study', 'light.study_lamp', false]].map(([schedule_id, name, entity_id, enabled]) => (
+        { schedule_id, name, enabled, listed: true, entity_id: `switch.schedule_${schedule_id}`, timeslots: [{ start: '20:00:00', actions: [{ service: 'light.turn_on', entity_id }] }] }));"""
+
+    def test_timings(self):
+        self.show(homes.lights_only("en"), "timings", before=self.SCHEDULE)
+        self.assertIn("Evening", self.row("garden_path").inner_text())   # by its group
+        self.assertIn("1 timing", self.row("study_lamp").inner_text())
+        self.assertIn("No timing", self.row("spare").inner_text())
+        self.assertEqual(self.at("to-timings").get_attribute("href"), "/switcher-home-timings")
+        self.assertEqual(self.at("none-needed").count(), 0)
+        self.assertIn("timings", self.done())
+        self.shot("setup-timings-en")
+
+    def test_no_timings_needed(self):
+        self.show(homes.one_light("en"), "timings")
+        self.assertNotIn("timings", self.done())
+        self.tap("none-needed")
+        self.seen("You chose that no timings are needed")
+        self.assertIn("timings", self.done())
+        self.tap("none-needed")   # after all
+        self.until("() => !FakeHA.known.skipped.length")
+
+    def test_timings_without_a_scheduler(self):
+        home = homes.one_light("en")
+        home.config["components"] = []
+        self.show(home, "timings")
+        self.tap("to-check")
+        self.assertEqual(self.at("step-check").get_attribute("aria-current"), "step")
+
+    def test_moving_over_from_the_app(self):
+        self.show(homes.lights_only("en"), "live", before=self.SCHEDULE)
+        self.assertIn("1 timing, 1 off", self.row("study_lamp").inner_text())
+        self.assertIn("No timing", self.row("spare").inner_text())
+        self.tap("live-spare", "live-study_lamp", "live-garden_path", "live-spare")   # without waiting in between
+        self.until("() => FakeHA.known.live.join() === 'study_lamp,garden_path'")
+        self.assertEqual([self.at(f"live-{i}").is_checked() for i in ("spare", "study_lamp", "garden_path")], [False, True, True])
+        self.js(f"() => {{ FakeHA.faults['{SETUP}/save'] = 'broken'; }}")
+        self.tap("live-spare")
+        self.seen("broken")
+        self.assertFalse(self.at("live-spare").is_checked())   # it wasn't saved
+        self.js("() => { FakeHA.faults = {}; }")
+        self.tap("all-live")
+        self.until("() => FakeHA.known.live.length === 5")
+        self.assertEqual(self.at("all-live").count(), 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_what_can_not_be_controlled_stays_in_the_app(self):
+        home = homes.fresh("en", 2, 2)
+        home.device("old", "Switcher Breeze", name="Old AC")
+        self.show(home, "live", before="FakeHA.known.without_codes = ['old']; FakeHA.known.unusable['climate.c1'] = 'no_off'")
+        self.assertEqual([self.at(f"live-{i}").count() for i in ("old", "c1", "c0")], [0, 0, 1])
+        self.seen("These stay in the app")
 
     def test_days(self):
         self.show(homes.one_light("en"), "days")

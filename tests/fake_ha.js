@@ -9,7 +9,7 @@
 // FakeHA.calls: service calls. FakeHA.ran: actions a schedule ran. FakeHA.faults: { "<step>": what goes wrong }.
 window.FakeHA = (() => {
   const F = { calls: [], ran: [], logbook: [], days: {}, listeners: new Set(), cards: [], schedules: [], tags: {}, faults: {}, lag: 150, nextId: 1,
-    version: "www", backup: "daily", also: [], known: { devices: [], skipped: [], checked: {}, unusable: {}, without_codes: [] }, flows: {},
+    version: "www", backup: "daily", also: [], known: { devices: [], skipped: [], live: [], checked: {}, unusable: {}, without_codes: [] }, flows: {},
     holidays: [["Passover", "2027-04-22", "2027-04-23"], ["Rosh Hashana", "2027-10-02", "2027-10-04"]].map(([summary, start, end]) => ({ summary, start: { date: start }, end: { date: end } })) };
   const copy = (x) => JSON.parse(JSON.stringify(x));
   const later = (ms, f) => setTimeout(f, ms);
@@ -174,10 +174,10 @@ window.FakeHA = (() => {
       case "config/entity_registry/list": return Promise.resolve(Object.values(w.entities));
       case "switcher_home_trial/setup/save":
         if (data.ac) F.known.checked[data.ac.entity_id] = data.ac.checked;
-        for (const k of ["devices", "skipped"]) if (data[k]) F.known[k] = data[k];   // and the same answer as get
+        for (const k of ["devices", "skipped", "live"]) if (data[k]) F.known[k] = data[k];   // and the same answer as get
       case "switcher_home_trial/setup/get": {
         const acs = Object.values(w.entities).filter((e) => e.entity_id.startsWith("climate."));
-        return Promise.resolve(copy({ version: F.version, loaded: true, devices: F.known.devices, skipped: F.known.skipped, without_codes: F.known.without_codes, acs: Object.fromEntries(acs.map(({ entity_id: id }) => (
+        return Promise.resolve(copy({ version: F.version, loaded: true, devices: F.known.devices, skipped: F.known.skipped, live: F.known.live, without_codes: F.known.without_codes, acs: Object.fromEntries(acs.map(({ entity_id: id }) => (
           [id, { unusable: F.known.unusable[id] || null, other_temperature: 22, checked: F.known.checked[id] || {} }]))) }));
       }
       case "switcher_home_trial/setup/group": {

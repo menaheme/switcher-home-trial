@@ -1,7 +1,7 @@
 """The setup page's side in Home Assistant: what it remembers, finding a lamp by switching it, and AC groups.
 
 Remembered is only what can't be read from Home Assistant: which devices were confirmed, what each AC did when it was
-checked, and which suggestions were declined. Rooms, names and light groups are Home Assistant's own; the page
+checked, which suggestions were declined, and whose timings in the Switcher app are off. Rooms, names and light groups are Home Assistant's own; the page
 (www/setup.js) reads and changes them there. AC groups are in this integration's options. Every command here is for administrators only.
 """
 
@@ -63,7 +63,7 @@ class SetupPage:
 
     async def _load(self):
         if self._saved is None:
-            self._saved = {"devices": [], "acs": {}, "skipped": [], **(await self._store.async_load() or {})}
+            self._saved = {"devices": [], "acs": {}, "skipped": [], "live": [], **(await self._store.async_load() or {})}
         return self._saved
 
     async def save(self, change, acs):
@@ -99,7 +99,7 @@ class SetupPage:
         found = [d for e in self.hass.config_entries.async_entries(SWITCHER) for d in dr.async_entries_for_config_entry(registry, e.entry_id)]
         devices = [d.id for d in found if {i for kind, i in d.identifiers if kind == SWITCHER} & without_codes]
         version = str((await async_get_integration(self.hass, DOMAIN)).version)   # of the page that belongs to it
-        return {"version": version, "loaded": entry is not None, "devices": saved["devices"], "skipped": saved["skipped"], "acs": acs, "without_codes": devices}
+        return {"version": version, "loaded": entry is not None, "devices": saved["devices"], "skipped": saved["skipped"], "live": saved["live"], "acs": acs, "without_codes": devices}
 
     async def flash(self, entity_id, context):
         """Switch a light, wait, and switch it back. Returns the other Switcher lights that did the same: they are
@@ -167,6 +167,7 @@ async def ws_get(hass, connection, msg):
     probatio.Required("type"): f"{DOMAIN}/setup/save",
     probatio.Optional("devices"): [str],   # every confirmed one, by Home Assistant's device ID
     probatio.Optional("skipped"): [str],   # every declined suggestion
+    probatio.Optional("live"): [str],      # every device whose timings in the Switcher app are off
     probatio.Optional("ac"): {probatio.Required(ATTR_ENTITY_ID): str,
                               probatio.Required("checked"): {probatio.Optional(check): bool for check in CHECKS}},
 })
@@ -180,7 +181,7 @@ async def ws_save(hass, connection, msg):
             connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Not a Switcher device")
             return
         acs[device_id] = msg["ac"]["checked"]
-    await page.save({key: msg[key] for key in ("devices", "skipped") if key in msg}, acs)
+    await page.save({key: msg[key] for key in ("devices", "skipped", "live") if key in msg}, acs)
     connection.send_result(msg["id"], await page.get())
 
 
