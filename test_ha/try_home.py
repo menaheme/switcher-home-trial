@@ -678,7 +678,8 @@ async def guard(ha, renamed):
     before = len(log())
     await ha.call("select.select_option", ids["today"], option="holiday")
     at = datetime.now(zone) - timedelta(minutes=3)
-    slot = {"start": f"{at:%H:%M}:00", "conditions": [{"entity_id": ids["day_type"], "match_type": "is", "value": "holiday"}], "condition_type": "or",
+    # Without seconds, as others may write it
+    slot = {"start": f"{at:%H:%M}", "conditions": [{"entity_id": ids["day_type"], "match_type": "is", "value": "holiday"}], "condition_type": "or",
             "actions": [{"service": "light.turn_on", "entity_id": lamp}]}
     await ha.http("/api/scheduler/add", {"name": "On holidays", "weekdays": ["daily"], "repeat_type": "repeat", "timeslots": [slot]})
     wrong = {"entity_id": lamp, "want": "on", "fixed": 0, "failed": 0, "gave_up": False, "over": False}
