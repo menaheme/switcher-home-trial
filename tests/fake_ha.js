@@ -40,7 +40,8 @@ window.FakeHA = (() => {
   F.mount = (tag, props = {}) => {
     const card = document.createElement(tag);
     card.setConfig({ type: `custom:${tag}` });
-    Object.assign(card, props);
+    // Home Assistant sets these on every page, over anything of the page's own with the same name
+    Object.assign(card, { narrow: false, route: { prefix: "", path: "" }, panel: { component_name: "custom", config: {} }, ...props });
     document.getElementById("app").append(card);
     card.hass = F.hass;
     F.cards.push(card);

@@ -267,14 +267,14 @@ class Devices extends withTalk(LivePage) {
 
   dialog(item) {
     const t = this.t, s = this.stateOf(item), busy = this.pending.has(item.id), problem = !busy && this.problems.get(item.id);
-    const parts = this.panel(item.name, () => this.close(), el("p", { className: "now", textContent: busy ? t.busy : s.text }), ...this.alert(problem), ...this.controls(item, s, busy),
+    const parts = this.sheetOf(item.name, () => this.close(), el("p", { className: "now", textContent: busy ? t.busy : s.text }), ...this.alert(problem), ...this.controls(item, s, busy),
       ...this.about(item), ...this.members(item), ...this.itsSchedules(item), ...this.itsChanges(item));
     parts[1].dataset.kind = item.kind;
     return parts;
   }
 
-  // [what covers the page, what is in front of it]
-  panel(name, onClose, ...children) {
+  // [what covers the page, what is in front of it]. Not called panel: Home Assistant sets a property of that name
+  sheetOf(name, onClose, ...children) {
     const back = el("div", { className: "back" }), close = this.button("close", "✕", onClose);
     back.addEventListener("click", onClose);
     close.setAttribute("aria-label", this.t.close);

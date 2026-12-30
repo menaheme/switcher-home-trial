@@ -107,7 +107,7 @@ export const withTalk = (Base) => class extends Base {
       return p;
     });
     const about = [el("p", { className: "soft", textContent: t.talkHelp }), el("p", { className: "soft", textContent: `${t.talkExamples}: ${this.talkExamples().map((x) => `"${x}"`).join(", ")}` })];
-    const parts = this.panel(t.talkTitle, () => this.endTalk(), form, ...(said.length ? [el("div", { className: "talked" }, ...said)] : about));
+    const parts = this.sheetOf(t.talkTitle, () => this.endTalk(), form, ...(said.length ? [el("div", { className: "talked" }, ...said)] : about));
     parts[1].classList.add("top-down");
     return parts;
   }
