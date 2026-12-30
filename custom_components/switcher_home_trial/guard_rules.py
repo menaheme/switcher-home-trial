@@ -20,7 +20,7 @@ SPECIAL = frozenset(day_kinds.KINDS) - {day_kinds.REGULAR}
 WEEK = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")   # as date.weekday() counts
 SWITCHING = {f"{domain}.turn_{to}": to == "on" for domain in ("light", "switch", "homeassistant") for to in ("on", "off")}
 WITH_SETTINGS = f"{DOMAIN}.{SERVICE_TURN_ON_WITH}"
-TIME = re.compile(r"(?:(sunrise|sunset)([+-]))?(\d\d):(\d\d):(\d\d)")
+TIME = re.compile(r"(?:(sunrise|sunset)([+-]))?(\d\d?):(\d\d?)(?::(\d\d?))?")   # the Scheduler keeps "7:00" as it was written
 
 
 @dataclass(frozen=True)
@@ -218,7 +218,7 @@ def _runs_on(schedule, day):
 def _at(text, day, zone, sun):
     """A time by the sun stays on its day, as in the Scheduler."""
     base, sign, *parts = TIME.fullmatch(text).groups()
-    h, m, s = map(int, parts)
+    h, m, s = (int(p or 0) for p in parts)
     if not base:
         return datetime.combine(day, time(h % 24, m, s), zone).astimezone(UTC)
     offset = timedelta(hours=h, minutes=m, seconds=s) * (-1 if sign == "-" else 1)

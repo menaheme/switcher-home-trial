@@ -52,10 +52,14 @@ class Model(browser.PageTest):
 
     def test_times(self):
         for text, want in (("07:00:00", {"base": "fixed", "time": "07:00"}), ("sunset-00:30:00", {"base": "sunset", "offset": -30}),
-                           ("sunrise+00:00:00", {"base": "sunrise", "offset": 0}), ("00:00:10", {"base": "fixed", "time": "00:00"}), ("07:00:30", None), (None, None)):
+                           ("sunrise+00:00:00", {"base": "sunrise", "offset": 0}), ("00:00:10", {"base": "fixed", "time": "00:00"}), ("07:00:30", None), (None, None),
+                           # As others may have written them
+                           ("23:30", {"base": "fixed", "time": "23:30"}), ("7:05", {"base": "fixed", "time": "07:05"}), ("sunset-01:20", {"base": "sunset", "offset": -80})):
             with self.subTest(text):
                 self.assertEqual(self.ask("readTime", text), want)
-        self.assertEqual(self.ask("slotMinutes", "sunset-00:30:00", SUN), 17 * 60 + 13)
+        for text, want in (("sunset-00:30:00", 17 * 60 + 13), ("sunset-00:30", 17 * 60 + 13), ("23:30", 23 * 60 + 30), ("07:00:30", 7 * 60)):
+            with self.subTest(text):
+                self.assertEqual(self.ask("slotMinutes", text, SUN), want)
 
     def test_the_homes_time_zone(self):
         got = self.js("() => P.nowAt('Asia/Jerusalem', new Date('2027-03-05T22:30:00Z'))")
@@ -133,6 +137,11 @@ class Model(browser.PageTest):
                 self.assertEqual(asked["weekdays"], s["weekdays"])
                 self.assertEqual([(t["start"], t.get("stop"), t.get("conditions", []), [(a["service"], a["entity_id"], a.get("service_data", {})) for a in t["actions"]]) for t in asked["slots"]],
                                  [(t["start"], t["stop"], t["conditions"], [(a["service"], a["entity_id"], a["service_data"]) for a in t["actions"]]) for t in s["timeslots"]])
+
+    def test_times_without_seconds_keep_their_stops(self):
+        s = schedule(slot("sunset-01:20", stop="23:30"), slot("23:30", "light.turn_off"))
+        asked = self.ask("write", self.ask("read", s, IDS, "2027-03-06"), IDS, SUN, s)
+        self.assertEqual([(t["start"], t.get("stop")) for t in asked["slots"]], [("sunset-01:20:00", "23:30"), ("23:30:00", None)])
 
     def test_what_the_form_cannot_show(self):
         dimmed = schedule(slot("07:00:00", brightness=100))

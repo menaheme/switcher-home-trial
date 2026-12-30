@@ -44,10 +44,14 @@ export function sunOf(hass) {
   return { sunrise: at(sun.next_rising, 360), sunset: at(sun.next_setting, 1080) };
 }
 
+/** As this page writes a time. The Scheduler keeps "7:00" and "sunset-00:30" as others wrote them. */
+const fullTime = (text) => (text || "").replace(/(\d+):(\d+)(?::(\d+))?$/, (_, ...parts) => parts.slice(0, 3).map((p) => (p || "").padStart(2, "0")).join(":"));
+
 /** "07:00:00" -> { base: "fixed", time: "07:00" }, "sunset-00:30:00" -> { base: "sunset", offset: -30 }; null with odd seconds */
 export function readTime(text) {
+  text = fullTime(text);
   if (text === AFTER_MIDNIGHT) return { base: "fixed", time: "00:00" };
-  const [, base, sign, h, m, s] = /^(?:(sunrise|sunset)([+-]))?(\d\d):(\d\d):(\d\d)$/.exec(text || "") || [];
+  const [, base, sign, h, m, s] = /^(?:(sunrise|sunset)([+-]))?(\d\d):(\d\d):(\d\d)$/.exec(text) || [];
   if (h === undefined || s !== "00") return null;
   return base ? { base, offset: (sign === "-" ? -1 : 1) * (+h * 60 + +m) || 0 } : { base: "fixed", time: `${h}:${m}` };
 }
@@ -60,7 +64,7 @@ export function minutesOf(time, sun) {
 }
 
 /** Minutes of a time as the Scheduler has it, also with odd seconds */
-export const slotMinutes = (text, sun) => minutesOf(readTime(text.replace(/\d\d$/, "00")) || { base: "fixed", time: "00:00" }, sun);
+export const slotMinutes = (text, sun) => minutesOf(readTime(fullTime(text).replace(/\d\d$/, "00")) || { base: "fixed", time: "00:00" }, sun);
 
 // --- a schedule as the Scheduler lists it ---
 
@@ -204,12 +208,12 @@ export function write(form, ids, sun, was) {
   const times = [...form.times].sort((a, b) => minutesOf(a, sun) - minutesOf(b, sun));
   const { mode, weekdays } = form.days, domain = form.entity.split(".")[0], when = conditionsOf(form.days, ids);
   const starts = times.map((t) => (t.base !== "fixed" ? sunText(t.base, t.offset) : t.time === "00:00" && when.conditions ? AFTER_MIDNIGHT : `${t.time}:00`));
-  const kept = was && same(starts, was.timeslots.map((s) => s.start)) && starts.length === new Set(starts).size;
+  const kept = was && same(starts, was.timeslots.map((s) => fullTime(s.start))) && starts.length === new Set(starts).size;
   return {
     name: form.name.trim(),
     weekdays: mode === "kinds" || weekdays.length === 7 ? ["daily"] : WEEK.filter((d) => weekdays.includes(d)),
     slots: times.map((t, n) => {
-      const stop = kept ? was.timeslots.find((s) => s.start === starts[n]).stop : stopOf(t, times, sun);
+      const stop = kept ? was.timeslots.find((s) => fullTime(s.start) === starts[n]).stop : stopOf(t, times, sun);
       const service = domain === "cover" ? `cover.${t.on ? "open" : "close"}_cover` : t.on && t.settings ? WITH_SETTINGS : `${domain}.turn_${t.on ? "on" : "off"}`;
       return { start: starts[n], ...(stop ? { stop } : {}), ...when, actions: [{ service, entity_id: form.entity, ...(t.on && t.settings ? { service_data: { ...t.settings } } : {}) }] };
     }),

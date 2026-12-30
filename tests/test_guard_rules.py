@@ -129,6 +129,14 @@ class Wants(unittest.TestCase):
                 s = schedule("Sun", (start, "light.turn_on", "light.a", on("shabbat_eve")))
                 self.assertEqual(wanted(f"{SATURDAY}T00:00", s)[0], {"light.a": ("on", f"03-05 {at}", "Sun")})
 
+    def test_times_without_seconds(self):
+        """The Scheduler keeps them as they were written"""
+        for start, at in (("23:30", "23:30"), ("7:05", "07:05"), ("sunset-01:20", "15:40")):
+            with self.subTest(start):
+                s = schedule("Short", ("00:00", "light.turn_on", "light.a", on("shabbat_eve")))
+                s["timeslots"][0]["start"] = start
+                self.assertEqual(wanted(f"{SATURDAY}T06:00", s), ({"light.a": ("on", f"03-05 {at}", "Short")}, []))
+
     def test_an_ac_with_settings(self):
         s = schedule("AC", ("17:30", f"{G.DOMAIN}.turn_on_with", "switch.ac", on("shabbat_eve"), {"mode": "heat", "temperature": 22}))
         found, _ = G.wanted(NOTHING, local(f"{FRIDAY}T18:00"), ZONE, sun, [s], IDS, lambda e: [e])
