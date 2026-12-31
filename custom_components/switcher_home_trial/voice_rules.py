@@ -196,6 +196,7 @@ def split(text):
     """The words of a sentence or of a name, all written one way. A first letter on a number is a word of its own."""
     text = re.sub(r"['\"`´’‘“”׳״]", "", text.lower()).replace("־", " ").replace("a/c", "ac").replace("°", " degrees ")
     text = re.sub("[֑-ׇ]", "", text)
+    text = re.sub(r"(?<!\d)½|(?<![\d/])1/2(?= (?:an? )?hour)", " half ", text)      # as phones write it
     words = " ".join(_squeeze(w) for w in re.findall(r"\d+(?:[:.]\d+)?|%|[א-ת]+|[^\W\d_א-ת]+", text) if w not in ("a", "an"))
     for pattern, to in PHRASES:
         words = pattern.sub(to, words)

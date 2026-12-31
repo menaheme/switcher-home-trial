@@ -18,14 +18,29 @@ def event(ago, entity_id, state, **context):
     return {"when": NOW - ago, "entity_id": entity_id, "state": state, **context}
 
 
+# A browser that can listen. The test says what it hears and when it stops; `mute` gives no end by itself
+EARS = """refuse => {
+    Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
+    window.ears = [];
+    window.SpeechRecognition = class {
+        start() { if (refuse) throw new Error("no"); this.did = []; ears.push(this); }
+        stop() { this.did.push("stop"); if (!window.mute) this.onend(); }
+        abort() { this.did.push("abort"); if (!window.mute) this.onend(); }
+        hear(...texts) { this.onresult({ results: texts.map((transcript) => [{ transcript }]) }); }
+        fail(error) { this.onerror({ error }); this.onend(); }
+    };
+}"""
+
 BY_HAND = {"context_user_id": "someone"}
 BY_SCHEDULE = {"context_event_type": "call_service", "context_domain": "switch"}
 BY_AUTOMATION = {"context_event_type": "automation_triggered", "context_name": "Evening"}
 
 
 class Home(browser.PageTest):
-    def show(self, home, **more):
+    def show(self, home, ears=None, **more):
         self.open(home)
+        if ears is not None:
+            self.js(EARS, ears == "refuse")
         self.js("more => { FakeHA.days = { '2027-03-06': 'shabbat' }; Object.assign(FakeHA, more); }", more)
         self.js("tag => FakeHA.mount(tag)", PAGE)
         self.page.locator(".item").first.wait_for()
@@ -309,15 +324,140 @@ class Home(browser.PageTest):
     def lines(self):
         return self.sheet.locator(".talked p").all_inner_texts()
 
-    def test_speaking(self):
-        for language, word in (("en", "Speak"), ("he", "דיבור")):
+    def ear(self, does, *what):
+        """Something that the browser's ears do or did, the last ones"""
+        return self.js("([does, what]) => { const ear = ears.at(-1); return typeof ear[does] === 'function' ? void ear[does](...what) : ear[does]; }", [does, what])
+
+    def state(self):
+        at = self.page.locator("[data-part='talk-state']")
+        return at.inner_text() if at.is_visible() else None
+
+    def pressed_ear(self):
+        return self.at("talk-listen").get_attribute("aria-pressed") == "true"
+
+    def test_listening(self):
+        for language, word, code, listening in (("en", "Speak", "en-US", "Listening…"), ("he", "דיבור", "he-IL", "מקשיב…")):
+            with self.subTest(language):
+                self.show(homes.big(language), ears=True, answers=[["Which light? A or B?", True], ["Turned on: A.", False]])
+                self.assertEqual(self.at("talk").inner_text().strip(), word)
+                self.shot(f"home-listen-button-{language}")
+                self.assertEqual(self.js("() => ears.length"), 0)       # never by itself
+                self.at("talk").click()
+                self.assertEqual((self.ear("lang"), self.state(), self.focused(), self.pressed_ear()), (code, listening, "talk-listen", True))
+                self.ear("hear", "turn on")
+                self.ear("hear", "turn on the light")
+                self.assertEqual(self.at("talk-text").input_value(), "turn on the light")
+                width, screen = self.js("() => [document.documentElement.scrollWidth, innerWidth]")
+                self.assertLessEqual(width, screen)
+                self.shot(f"home-listen-{language}")
+                self.assertEqual(self.told(), [])
+                self.ear("onend")
+                self.sheet.get_by_text("Which light?").wait_for()
+                self.assertEqual([m["text"] for m in self.told()], ["turn on the light"])
+                self.assertEqual((self.at("talk-text").input_value(), self.pressed_ear(), self.state()), ("", False, None))
+                self.assertEqual(self.js("() => ears.length"), 1)       # nor after a question
+                self.at("talk-listen").click()
+                self.ear("hear", "A")
+                self.at("talk-listen").click()                          # "I finished speaking"
+                self.sheet.get_by_text("Turned on: A.").wait_for()
+                self.assertEqual((self.ear("did"), self.lines()), (["stop"], ["Turned on: A.", "A", "Which light? A or B?", "turn on the light"]))
+                self.assertTrue(self.told()[1]["conversation_id"])
+                self.shot(f"home-listened-{language}")
+
+    def test_the_end_of_what_was_said(self):
+        self.show(homes.big("en"), ears=True, answers=[["Done.", False]] * 4)
+        self.at("talk").click()
+        self.wait(20)
+        self.assertEqual(self.ear("did"), [])       # it waits for the first word as long as the browser does
+        self.ear("hear", "what", "what is", "on")   # some phones repeat, some don't
+        self.at("talk-send").click()
+        self.assertEqual([m["text"] for m in self.told()], ["what is on"])
+        self.sheet.get_by_text("Done.").first.wait_for()
+
+        self.at("talk-listen").click()              # a browser that never says that it ended
+        self.js("() => { window.mute = true; }")
+        self.ear("hear", "what is off")
+        self.wait(2)
+        self.assertEqual(self.ear("did"), [])
+        self.wait(2)
+        self.assertEqual((self.ear("did"), len(self.told())), (["stop"], 1))
+        self.wait(3)
+        self.assertEqual((self.ear("did"), [m["text"] for m in self.told()]), (["stop", "abort"], ["what is on", "what is off"]))
+        self.ear("onend")
+        self.ear("hear", "and more")
+        self.assertEqual((len(self.told()), self.at("talk-text").input_value()), (2, ""))
+
+    def test_listening_that_is_left(self):
+        """Typing takes over, and closing or leaving the page ends it. Nothing is sent."""
+        self.show(homes.big("en"), ears=True)
+        self.at("talk").click()
+        self.ear("hear", "turn on")
+        self.at("talk-text").press("End")
+        self.at("talk-text").press_sequentially(" A")
+        self.assertEqual((self.at("talk-text").input_value(), self.focused(), self.pressed_ear(), self.state(), self.ear("did")), ("turn on A", "talk-text", False, None, ["abort"]))
+        self.at("talk-listen").click()
+        self.assertEqual(self.at("talk-text").input_value(), "")
+        self.ear("hear", "turn off")
+        self.page.keyboard.press("Escape")
+        self.assertEqual((self.sheet.count(), self.ear("did")), (0, ["abort"]))
+        self.at("talk").click()
+        self.js("tag => document.querySelector(tag).remove()", PAGE)
+        self.assertEqual(self.ear("did"), ["abort"])
+        self.assertEqual(self.told(), [])
+
+    def test_a_phone_that_is_locked_while_listening(self):
+        self.show(homes.big("en"), ears=True)
+        self.at("talk").click()
+        self.ear("hear", "turn on")
+        self.js("() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }")
+        self.assertEqual((self.ear("did"), self.pressed_ear(), self.state(), self.at("talk-text").input_value(), self.told()), (["abort"], False, None, "turn on", []))
+
+    def test_listening_that_fails(self):
+        for language, says in (("en", ["didn't hear", "isn't allowed", "can't listen now", "This browser can't"]), ("he", ["לא שמעתי", "אין גישה", "אי אפשר להקשיב עכשיו", "הדפדפן הזה לא"])):
+            with self.subTest(language):
+                self.show(homes.big(language), ears=True)
+                self.at("talk").click()
+                for error, text in zip(("no-speech", "not-allowed", "network"), says):
+                    self.ear("hear", "turn on")
+                    self.ear("fail", error)
+                    self.assertIn(text, self.state())
+                    self.assertEqual(self.at("talk-text").input_value(), "turn on")      # it can still be sent
+                    self.shot(f"home-listen-{error}-{language}")
+                    self.at("talk-listen").click()
+                self.ear("onend")
+                self.assertIn(says[0], self.state())        # it ended without a word
+                self.at("talk-listen").click()
+                self.ear("fail", "service-not-allowed")
+                self.assertIn(says[3], self.state())
+                self.assertEqual(self.at("talk-listen").count(), 0)
+                self.assertEqual(self.told(), [])
+
+    def test_a_browser_that_refuses_to_listen(self):
+        self.show(homes.big("en"), ears="refuse")
+        self.at("talk").click()
+        self.assertIn("This browser can't", self.state())
+        self.assertEqual((self.focused(), self.at("talk-listen").count()), ("talk-text", 0))
+
+    def test_where_it_does_not_listen(self):
+        """In the app, and at an address that isn't secure"""
+        for where in ("() => { window.externalApp = {}; }", "() => Object.defineProperty(window, 'isSecureContext', { value: false })"):
+            with self.subTest(where):
+                self.show(homes.big("en"), ears=True)
+                self.assertEqual(self.at("talk").inner_text().strip(), "Speak")
+                self.js(where)
+                self.set(light__a="on")
+                self.js("tag => document.querySelector(tag).draw()", PAGE)
+                self.assertEqual(self.at("talk").inner_text().strip(), "Ask")
+
+    def test_asking(self):
+        for language, word in (("en", "Ask"), ("he", "בקשה")):
             with self.subTest(language):
                 home = homes.big(language)
                 self.show(home, answers=[["Which light? A or B?", True], ["Turned on: A.", False]])
                 self.assertEqual(self.at("talk").inner_text().strip(), word)
                 self.shot(f"home-talk-button-{language}")
                 self.at("talk").click()
-                self.assertEqual(self.focused(), "talk-text")       # the keyboard, with its microphone, opens at once
+                self.assertEqual(self.focused(), "talk-text")       # the keyboard opens at once, and may have a microphone
                 self.assertIn(home.t("תדליק את הדוד לשעה", "Turn on the boiler for an hour"), self.sheet.inner_text())
                 width, screen = self.js("() => [document.documentElement.scrollWidth, innerWidth]")
                 self.assertLessEqual(width, screen)

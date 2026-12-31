@@ -65,6 +65,17 @@ export const hiddenFromVoice = async (hass) => (await entities(hass)).filter((e)
 export const hideFromVoice = (hass, ids) =>
   hass.callWS({ type: "homeassistant/expose_entity", assistants: ["conversation"], entity_ids: ids, should_expose: false });
 
+// The page that Home Assistant opens with, for everyone who didn't choose one for themselves. It is kept with other settings
+const CORE = { key: "core" };
+const settingsOfAll = async (hass) => (await hass.callWS({ type: "frontend/get_system_data", ...CORE })).value || {};
+
+export const firstPage = async (hass) => (await settingsOfAll(hass)).default_panel || null;
+
+export async function setFirstPage(hass, path) {      // null: Home Assistant's own
+  const { default_panel, ...others } = await settingsOfAll(hass);
+  await hass.callWS({ type: "frontend/set_system_data", ...CORE, value: { ...others, ...(path ? { default_panel: path } : {}) } });
+}
+
 async function helperOf(hass, id) {
   const entry = (await entities(hass)).find((e) => e.entity_id === id)?.config_entry_id;
   if (!entry) throw new Error(`${id} isn't a helper`);   // made in configuration files, and can only be changed there

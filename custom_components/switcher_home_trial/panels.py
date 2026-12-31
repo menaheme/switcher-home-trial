@@ -1,8 +1,9 @@
-"""The pages in the sidebar, and the one question that the home and timings pages ask: which settings each AC's remote has,
+"""The pages in the sidebar, whether one of them is the page that Home Assistant opens with, and the one question that the home and timings pages ask: which settings each AC's remote has,
 and which of the coming days are special. Everyone may ask it. Everything else on those two pages is read from Home
 Assistant itself. The setup page's own commands are in setup_page.py.
 """
 
+import logging
 from datetime import timedelta
 
 import probatio
@@ -14,6 +15,7 @@ from homeassistant.loader import async_get_integration
 from . import ac_settings, day_kinds
 from .const import DOMAIN
 
+_LOGGER = logging.getLogger(__name__)
 DAYS_AHEAD = 400   # so the next day of each kind is always in it
 
 # path: (its element, its file, its icon, only for administrators, its titles)
@@ -42,6 +44,20 @@ async def async_show(hass: HomeAssistant, files: str) -> None:
 def async_hide(hass: HomeAssistant) -> None:
     for path in PAGES:
         frontend.async_remove_panel(hass, path, warn_if_unknown=False)
+
+
+async def async_forget_first(hass: HomeAssistant) -> None:
+    """Home Assistant opens with its own page again, if the setup page chose one of these (setup-first.js). Without that
+    everyone would get a page that isn't there. How it is kept is Home Assistant's own matter: if that changes, only this fails."""
+    try:
+        from homeassistant.components.frontend.storage import async_system_store
+
+        store = await async_system_store(hass)
+        settings = store.data.get("core") or {}
+        if settings.get("default_panel") in PAGES:
+            await store.async_set_item("core", {key: value for key, value in settings.items() if key != "default_panel"})
+    except Exception:
+        _LOGGER.exception("Home Assistant may still open with a page of this integration. Choose another one in its dashboards' settings")
 
 
 @websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/home"})

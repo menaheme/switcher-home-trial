@@ -146,7 +146,7 @@ export const withCare = (Base) => class extends Base {
     const { open, told } = this.care.alerts;
     return [soft(t.careHelp), ...this.problem("care"),
       ...(open.length ? [this.section(t.open, open.map((a, n) => alert(a, `alert-${n}`)))] : []),
-      ...this.phonesPart(soft), ...this.guardPart(soft), ...this.updatesPart(soft), ...this.voicePart(soft),
+      ...this.phonesPart(soft), ...this.guardPart(soft), ...this.updatesPart(soft), ...this.firstPart(soft), ...this.voicePart(soft),
       ...(told.length ? [this.section(t.told, told.toReversed().map((a, n) => alert(a, `told-${n}`)))] : [])];
   }
 

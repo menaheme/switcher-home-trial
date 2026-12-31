@@ -43,14 +43,17 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   [Scheduler component](https://github.com/nielsfaber/scheduler-component). They can run on days of the week, or on Shabbat, holidays and
   their eves, at a time or by the sun, and turn an AC on with settings of their own. Before anything that would switch a device at
   once, it asks.
-- **Speaking to the home,** in Hebrew or English: "Speak" on the home page opens a field, and the microphone of the phone's own keyboard
-  types what you say into it. It switches lights, ACs ("the study AC on 23, heating"), the boiler ("for an hour") and shutters, says what
+- **Speaking to the home,** in Hebrew or English: tap "Speak" on the home page and say what to do. It is sent when you stop
+  speaking. The browser turns the speech into text, so this needs a secure (https) address and a browser that can listen. Elsewhere, and
+  in the Home Assistant app, the button is "Ask": you type, or use the microphone of the phone's own keyboard. It listens only after a tap,
+  and in the language of the page. It switches lights, ACs ("the study AC on 23, heating"), the boiler ("for an hour") and shutters, says what
   is on and when a timing switches something next, and asks back when a sentence isn't clear. It also adds timings, for once or regular, at
   a time or by the sun: "turn on the cellar light every day from sunset to sunrise". It reads the timing back, and saves it only after
-  you say yes. It uses fixed sentences: no AI model, no
-  subscription, and Home Assistant sends nothing out for it. A boiler still turns itself off. The Assist button of the Home Assistant app
+  you say yes. It uses fixed sentences: no AI model and no
+  subscription. Home Assistant sends nothing out for it, but the browser may send the recording to the company that makes it. A boiler still turns itself off. The Assist button of the Home Assistant app
   does the same once you choose this integration as your assistant's conversation agent. The setup page can hide the Switcher's own
   switches from Home Assistant's assistant, which knows nothing of the boiler's time.
+- **The first page:** the setup page can make "Home" the page that Home Assistant opens with, for everyone who didn't choose another.
 - **A Shabbat and holiday guard:** from sunset on the eve until 20 minutes after sunset at the end, it notices a device that isn't as its
   last timing left it. It starts by only watching. You can have it put the device back, or turn it off. It keeps only devices that have a
   timing for those days, never moves a shutter, and stops correcting a device after 3 times in an hour.
@@ -75,8 +78,8 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - A day runs from midnight to midnight. Candle-lighting times aren't used.
 - Timings aren't read from the Switcher app: they have to be entered.
 - The guard can't know that someone switched a device on purpose. To do that on Shabbat or a holiday, turn the guard off first.
-- Speaking changes no timing yet, and says nothing about a shutter's. How well speech becomes text depends on the phone's keyboard, which
-  may use its maker's service for that.
+- Speaking changes no timing yet, and says nothing about a shutter's. How well speech becomes text depends on the browser, or on the
+  phone's keyboard. Either may use its maker's service for that.
 - Alerts need the Home Assistant app on a phone. If Home Assistant itself stops, nothing can tell you.
 
 ## Try it on a test Home Assistant

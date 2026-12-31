@@ -7,6 +7,7 @@ import { GONE, PAGE_STYLE, Page, el } from "./page.js";
 import { sameName, suggestRoom } from "./rooms.js";
 import { listAll } from "./schedules.js";
 import { CARE_TEXT, withCare } from "./setup-care.js";
+import { FIRST_TEXT, withFirst } from "./setup-first.js";
 import { createGroup, hide, ownerOf, putInRoom, removeGroup, roomNamed, schedulesOf, setMembers, update } from "./setup-actions.js";
 import { VOICE_TEXT, withVoice } from "./setup-voice.js";
 import { entitiesOf } from "./timing-model.js";
@@ -80,6 +81,7 @@ const TEXT = {
     stays: "אלה נשארים באפליקציה, כי אי אפשר לשלוט בהם מכאן:",
     ...CARE_TEXT.he,
     ...VOICE_TEXT.he,
+    ...FIRST_TEXT.he,
     finished: "ההגדרה הושלמה. חזרו לכאן כדי להוסיף מכשיר או חדר.", left: (steps) => `עוד לא הושלם: ${steps}`,
   },
   en: {
@@ -140,6 +142,7 @@ const TEXT = {
     stays: "These stay in the app, because they can't be controlled from here:",
     ...CARE_TEXT.en,
     ...VOICE_TEXT.en,
+    ...FIRST_TEXT.en,
     finished: "Setup is finished. Come back here to add a device or a room.", left: (steps) => `Not finished yet: ${steps}`,
   },
 };
@@ -154,7 +157,7 @@ const LOOK = `${PAGE_STYLE}
 const NEW = "new:", OTHER = "other", FIT = "fit:";
 const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
-class SetupPage extends withCare(withVoice(Page)) {
+class SetupPage extends withCare(withFirst(withVoice(Page))) {
   static style = LOOK;
   static text = TEXT;
   drafts = new Map();     // device or suggestion -> { name?, room?, other? }: typed or chosen, not saved yet
@@ -202,6 +205,7 @@ class SetupPage extends withCare(withVoice(Page)) {
     this.askSchedules();
     this.askCare();
     this.askVoice();
+    this.askFirst();
   }
 
   // `schedules`: undefined until there is an answer, and null when they can't be read
@@ -330,7 +334,7 @@ class SetupPage extends withCare(withVoice(Page)) {
   go(step) {
     this.step = step;
     if (["timings", "live"].includes(step)) this.askSchedules();   // they are changed on another page
-    if (step === "care") { this.askCare(); this.askVoice(); }
+    if (step === "care") { this.askCare(); this.askVoice(); this.askFirst(); }
     try { localStorage.setItem(SEEN, step); } catch { /* it opens at the first step that isn't done */ }
     this.draw();
     this.shadowRoot.querySelector("h2.step").focus({ preventScroll: true });

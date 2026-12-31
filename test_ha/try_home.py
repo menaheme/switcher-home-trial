@@ -1027,14 +1027,27 @@ async def back_after_a_restart(ha, schedule_id):
 async def removed(ha):
     entry = next(e["entry_id"] for e in await ha.ws(type="config_entries/get") if e["domain"] == PRODUCT)
     await panels(ha, True, "the pages are there after a restart")
+
+    async def first_page(path):
+        await ha.ws(type="frontend/set_system_data", key="core", value={"default_panel": path, "kept": "yes"})
+
+    async def core():
+        return (await ha.ws(type="frontend/get_system_data", key="core"))["value"]
+
+    await first_page("switcher-home")
     await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by="user")
     await panels(ha, False, "they go when the integration is disabled")
+    check("and Home Assistant opens with its own page", await core(), {"kept": "yes"})
+    await first_page("map")
     await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by=None)
     await panels(ha, True, "and come back")
+    check("a first page that isn't of the integration stays", await core(), {"default_panel": "map", "kept": "yes"})
+    await first_page("switcher-home-timings")
     stored = [os.path.join(CONFIG, ".storage", f"{PRODUCT}.{name}") for name in ("setup", "days", "care")]
     check("what it remembers is stored", [os.path.exists(path) for path in stored], [True] * 3)
     await ha.http(f"/api/config/config_entries/entry/{entry}", method="DELETE")
     await panels(ha, False, "they go when the integration is removed")
+    check("and Home Assistant opens with its own page again", await core(), {"kept": "yes"})
     check("with what it remembered", [os.path.exists(path) for path in stored], [False] * 3)
     check("and its entities", [e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["platform"] == PRODUCT], [])
 

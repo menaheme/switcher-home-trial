@@ -463,6 +463,27 @@ class Setup(browser.PageTest):
                 self.assertEqual(kinds, {"climate", "switch"})
                 self.assertFalse([i for i in hidden["entity_ids"] if home.entities[i]["platform"] == homes.PRODUCT])
 
+    def test_the_first_page(self):
+        for language, says in (("en", "Home Assistant opens with \"Home\""), ("he", "נפתח בדף \"הבית\"")):
+            with self.subTest(language):
+                self.care(homes.lights_only(language), "FakeHA.system = { core: { default_panel: 'map', onboarded_version: '2026.12.4' } };")
+                self.assertEqual(self.asked("set_system_data"), [])
+                self.shot(f"setup-first-{language}")
+                self.fits()
+                self.tap("first")
+                self.page.locator("[data-row='first'] .good").wait_for()
+                self.assertIn(says, self.row("first").inner_text())
+                self.assertEqual(self.js("() => FakeHA.system.core"), {"default_panel": "switcher-home", "onboarded_version": "2026.12.4"})
+                self.tap("first")
+                self.until("() => !FakeHA.system.core.default_panel")
+                self.assertEqual(self.js("() => FakeHA.system.core"), {"onboarded_version": "2026.12.4"})       # what else is kept there stays
+
+    def test_a_first_page_that_is_refused(self):
+        self.care(homes.lights_only("en"), "FakeHA.faults['frontend/set_system_data'] = 'Not now';")
+        self.tap("first")
+        self.seen("Not now")
+        self.assertEqual(self.page.locator("[data-row='first'] .good").count(), 0)
+
     def test_who_is_told(self):
         self.care(homes.lights_only("en"), "phones.there.push({ service: 'mobile_app_hall', name: 'Hall phone' }); phones.chosen = ['mobile_app_old_one']; FakeHA.notSent = ['mobile_app_hall'];")
         self.assertNotIn("care", self.done())          # the only one chosen is no longer there

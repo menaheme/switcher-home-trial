@@ -207,6 +207,8 @@ class English(V.Sentences):
             > yes = save
             turn on the boiler at 6 pm = yes: on heater @ 18:00
             turn on the boiler at 6:30 p.m. for half an hour = yes: on heater @ 18:30 30min
+            turn on the boiler at 6:30 p.m. for 1/2 hour. = yes: on heater @ 18:30 30min
+            turn on the boiler at 6:30 p.m. for ½ an hour = yes: on heater @ 18:30 30min
             turn the boiler on at 7 = part: on heater @ 07:00?
             turn on the boiler tomorrow morning at 6 = yes: on heater @ 06:00 +1d
             turn on the boiler tomorrow = hour: on heater @ +1d
