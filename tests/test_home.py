@@ -413,11 +413,11 @@ class Home(browser.PageTest):
         self.assertEqual((self.ear("did"), self.pressed_ear(), self.state(), self.at("talk-text").input_value(), self.told()), (["abort"], False, None, "turn on", []))
 
     def test_listening_that_fails(self):
-        for language, says in (("en", ["didn't hear", "isn't allowed", "can't listen now", "This browser can't"]), ("he", ["לא שמעתי", "אין גישה", "אי אפשר להקשיב עכשיו", "הדפדפן הזה לא"])):
+        for language, says in (("en", ["didn't hear", "isn't allowed", "can't listen now", "no microphone", "This browser can't"]), ("he", ["לא שמעתי", "אין גישה", "אי אפשר להקשיב עכשיו", "אין כאן מיקרופון", "הדפדפן הזה לא"])):
             with self.subTest(language):
                 self.show(homes.big(language), ears=True)
                 self.at("talk").click()
-                for error, text in zip(("no-speech", "not-allowed", "network"), says):
+                for error, text in zip(("no-speech", "not-allowed", "network", "audio-capture"), says):
                     self.ear("hear", "turn on")
                     self.ear("fail", error)
                     self.assertIn(text, self.state())
@@ -428,7 +428,7 @@ class Home(browser.PageTest):
                 self.assertIn(says[0], self.state())        # it ended without a word
                 self.at("talk-listen").click()
                 self.ear("fail", "service-not-allowed")
-                self.assertIn(says[3], self.state())
+                self.assertIn(says[4], self.state())
                 self.assertEqual(self.at("talk-listen").count(), 0)
                 self.assertEqual(self.told(), [])
 

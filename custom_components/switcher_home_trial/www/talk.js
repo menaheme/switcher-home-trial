@@ -11,7 +11,7 @@ import { GONE, el, isHebrew } from "./page.js";
 
 const ANSWER_MS = 45000;     // an AC may take 20 seconds, and an evening's "turn everything off" is more than one
 const KEPT = 6;              // sentences and answers that are shown
-const PASSING = { "not-allowed": "talkBlocked", network: "talkOffline", "no-speech": "talkNothing" };   // after any other error it can't listen here
+const PASSING = { "not-allowed": "talkBlocked", "audio-capture": "talkNoMic", network: "talkOffline", "no-speech": "talkNothing" };   // after any other error it can't listen here
 
 export const TALK_TEXT = {
   he: {
@@ -19,6 +19,7 @@ export const TALK_TEXT = {
     talkHelp: "אומרים מה לעשות, וזה נשלח כשמפסיקים לדבר. אפשר גם להקליד. הדפדפן עשוי לשלוח את ההקלטה לחברה שמפתחת אותו, כדי להפוך אותה לטקסט.",
     talkHelpType: "כותבים מה לעשות ושולחים. אפשר גם להקיש על המיקרופון שבמקלדת של הטלפון, ולומר.", talkNothing: "לא שמעתי כלום. הקישו על המיקרופון ונסו שוב.",
     talkBlocked: "אין גישה למיקרופון. אפשר לאשר אותה בהגדרות האתר בדפדפן, או להקליד.", talkOffline: "אי אפשר להקשיב עכשיו: שירות הזיהוי של הדפדפן לא עונה. אפשר להקליד.",
+    talkNoMic: "אין כאן מיקרופון, או שמשהו אחר משתמש בו עכשיו, למשל שיחה. אפשר להקליד.",
     talkDeaf: "הדפדפן הזה לא יכול להקשיב. אפשר להקליד, או להקיש על המיקרופון שבמקלדת של הטלפון.",
     talkNone: "לא הגיעה תשובה. בדקו בדף אם זה בוצע לפני ששולחים שוב.", talkMe: "אמרתם", talkHome: "הבית", talkExamples: "לדוגמה",
     examples: { light: (room) => `תדליק את האור ב${room}`, ac: (room) => `מזגן ב${room} על 24`, boiler: () => "תדליק את הדוד לשעה", timing: () => "כל יום בשש בבוקר תדליק את הדוד לשעה", on: () => "מה דולק?", when: () => "מתי הדוד נדלק?" },
@@ -28,6 +29,7 @@ export const TALK_TEXT = {
     talkHelp: "Say what to do, and it is sent when you stop speaking. You can also type. The browser may send the recording to the company that makes it, to turn it into text.",
     talkHelpType: "Type what to do and send it. You can also tap the microphone on the phone's keyboard, and say it.", talkNothing: "I didn't hear anything. Tap the microphone and try again.",
     talkBlocked: "The microphone isn't allowed. You can allow it in the browser's settings for this site, or type.", talkOffline: "I can't listen now: the browser's speech service doesn't answer. You can type.",
+    talkNoMic: "There is no microphone, or something else is using it, such as a call. You can type.",
     talkDeaf: "This browser can't listen. You can type, or tap the microphone on the phone's keyboard.",
     talkNone: "There was no answer. Look on the page whether it was done before you send it again.", talkMe: "You", talkHome: "The home", talkExamples: "For example",
     examples: { light: (room) => `Turn on the light in the ${room}`, ac: (room) => `Set the ${room} AC to 24`, boiler: () => "Turn on the boiler for an hour", timing: () => "Turn on the boiler every day at 6 am for an hour", on: () => "What is on?", when: () => "When does the boiler turn on?" },
