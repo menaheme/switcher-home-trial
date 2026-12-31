@@ -409,5 +409,25 @@ class Texts(unittest.TestCase):
         self.assertNotIn("Device 12", text)
 
 
+class Names(unittest.TestCase):
+    def test_a_light_of_a_double_switch(self):
+        hass, shown = F.Hass(), FILES["names"].shown_name
+        hass.add("light.second", "double", friendly_name="Double switch Spot")
+        light = hass.entities["light.second"]
+        self.assertEqual(shown(hass, "light.second"), "Double switch Spot")
+        light.original_name, light.area_id = "Light 2", "study"
+        self.assertEqual(shown(hass, "light.second"), "Light 2")
+        light.name = "Spot"
+        self.assertEqual(shown(hass, "light.second"), "Spot")
+        light.area_id = None       # its device's name is in front again, as Home Assistant does
+        self.assertEqual(shown(hass, "light.second"), "Double switch Spot")
+
+    def test_others(self):
+        hass, shown = F.Hass(), FILES["names"].shown_name
+        hass.add("switch.boiler", "b", friendly_name="Boiler")
+        hass.entities["switch.boiler"].area_id = "cellar"     # no name of its own
+        self.assertEqual((shown(hass, "switch.boiler"), shown(hass, "light.unknown")), ("Boiler", "light.unknown"))
+
+
 if __name__ == "__main__":
     unittest.main()

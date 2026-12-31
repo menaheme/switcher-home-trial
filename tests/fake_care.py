@@ -83,7 +83,7 @@ def load():
     package.timings = asked
     switch = _module("integration.switch", switcher_id=lambda hass, entity_id: hass.entities[entity_id].device_id if entity_id in hass.entities else None)
     with mock.patch.dict(sys.modules, {**_library(), "integration": package, "integration.timings": asked, "integration.switch": switch}):
-        return {name: importlib.import_module(f"integration.{name}") for name in ("texts", "guard", "alerts", "watches", "updates", "guard_rules", "remote")}
+        return {name: importlib.import_module(f"integration.{name}") for name in ("texts", "guard", "alerts", "watches", "updates", "guard_rules", "remote", "names")}
 
 
 class State:
@@ -125,6 +125,9 @@ class Hass:
     def _entries(self, domain, include_disabled=True):
         return [types.SimpleNamespace(entry_id=domain, data={"device_name": "Dana's phone"})]
 
+    def async_get(self, entity_id):
+        return self.entities.get(entity_id)
+
     def async_get_entity_id(self, _domain, platform, unique_id):
         return next((i for i, e in self.entities.items() if (e.platform, e.unique_id) == (platform, unique_id)), None)
 
@@ -134,7 +137,8 @@ class Hass:
         self._states[entity_id] = State(entity_id, state, {**(before.attributes if before else {}), **attributes}, changed)
 
     def add(self, entity_id, device_id=None, platform="switcher_kis", unique_id=None, state="off", **attributes):
-        self.entities[entity_id] = types.SimpleNamespace(entity_id=entity_id, device_id=device_id, platform=platform, unique_id=unique_id)
+        self.entities[entity_id] = types.SimpleNamespace(entity_id=entity_id, device_id=device_id, platform=platform, unique_id=unique_id,
+                                                         area_id=None, name=None, original_name=None, has_entity_name=True)
         if device_id and all(d.id != device_id for d in self.devices):
             self.devices.append(types.SimpleNamespace(
                 id=device_id, identifiers={("switcher_kis", device_id)}, name_by_user=None, name=f"Device {device_id}", disabled_by=None))

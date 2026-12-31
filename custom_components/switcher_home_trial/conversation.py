@@ -22,6 +22,7 @@ from . import timings, voice_plan, voice_rules, voice_texts, voice_timing
 from .ac_settings import NotPossible
 from .const import DOMAIN, SERVICE_TURN_ON_WITH, SWITCHER
 from .days import entity_ids
+from .names import shown_name
 from .switch import switcher_id
 from .voice_home import Row, home_of
 from .voice_rules import AC, BOILER, CLOSE, COVER, LIGHT, OFF, ON, OPEN, Do, Look, Say
@@ -97,7 +98,7 @@ class Voice(conversation.ConversationEntity):
             if state is None or entity.platform not in (SWITCHER, DOMAIN, "group") or entity.hidden_by or entity.entity_category:
                 continue
             device = devices.async_get(entity.device_id) if entity.device_id else None
-            names = [state.name, entity.name, *(a for a in entity.aliases if isinstance(a, str))]
+            names = [shown_name(self.hass, entity.entity_id), entity.name, *(a for a in entity.aliases if isinstance(a, str))]
             if device and entity.platform == SWITCHER and entity.domain != "light":   # a device can have two lights
                 names.append(device.name_by_user or device.name)
             members = state.attributes.get(ATTR_ENTITY_ID)

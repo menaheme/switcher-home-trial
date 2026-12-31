@@ -12,6 +12,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 
 from . import ac_settings
 from .const import BOILER_MINUTES, CONF_ACS, CONF_BOILERS, DOMAIN, SWITCHER
+from .names import shown_name
 
 CONF_AC = "ac"
 CONF_BOILER = "boiler"
@@ -107,11 +108,10 @@ class Options(OptionsFlowWithReload):
         return self.async_create_entry(data=dict(self.config_entry.options))
 
     def _with_room(self, light):
-        state = self.hass.states.get(light.entity_id)
         device = light.device_id and dr.async_get(self.hass).async_get(light.device_id)
         area_id = light.area_id or (device and device.area_id)
         area = area_id and ar.async_get(self.hass).async_get_area(area_id)
-        name = state.name if state else light.entity_id
+        name = shown_name(self.hass, light.entity_id)
         return f"{name} · {area.name}" if area else name
 
 

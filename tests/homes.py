@@ -23,7 +23,9 @@ class Home:
         return area
 
     def entity(self, entity_id, platform, state, friendly_name, device=None, area=None, **more):
-        """`name`: the entity's own, which its device's main one doesn't have."""
+        """`name`: the entity's own, which its device's main one doesn't have. Its state's name starts with the device's."""
+        if device and more.get("name"):
+            friendly_name = f"{self.devices[device]['name']} {more['name']}"
         attributes = {"friendly_name": friendly_name, **more.pop("attributes", {})}
         self.states[entity_id] = {"entity_id": entity_id, "state": state, "attributes": attributes}
         self.entities[entity_id] = {"entity_id": entity_id, "platform": platform, "device_id": device, "area_id": area, **more}

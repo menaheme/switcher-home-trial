@@ -666,7 +666,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
 
   nameRow({ id, kind, name }) {
     const t = this.t, owner = ownerOf(this._hass, id), draft = this.drafts.get(id) || {}, gone = GONE.includes(this._hass.states[id].state);
-    const label = el("label", {}, owner.prefix ? `${t.name}: ${owner.prefix} …` : t.name,
+    const label = el("label", {}, owner.prefix && !this.roomOf(id, owner).value ? `${t.name}: ${owner.prefix} …` : t.name,
       this.input(`name-${id}`, owner.name, draft.name, (value) => this.draft(id, { name: value }), { placeholder: owner.original }));
     const row = this.row(id,
       el("div", { className: "line" }, el("span", { className: "name", textContent: name }), el("span", { className: "state", textContent: gone ? `${t.kind[kind]} · ${t.gone}` : t.kind[kind] })),

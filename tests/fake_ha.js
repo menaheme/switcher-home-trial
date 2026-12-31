@@ -172,7 +172,8 @@ window.FakeHA = (() => {
       case "config/entity_registry/update": {
         const { entity_id, hidden_by, ...change } = data;
         F.put("entities", entity_id, hidden_by === undefined ? change : { ...change, hidden: !!hidden_by });
-        if (change.name) rename(entity_id, change.name);
+        const device = w.devices[w.entities[entity_id].device_id];
+        if (change.name) rename(entity_id, device ? `${device.name_by_user || device.name} ${change.name}` : change.name);
         return Promise.resolve({});
       }
       case "homeassistant/expose_entity":

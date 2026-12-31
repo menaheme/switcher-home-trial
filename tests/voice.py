@@ -21,7 +21,8 @@ def home_of(made_up):
         if entity.get("hidden") or entity.get("entity_category"):
             continue
         device, attributes = made_up.devices.get(entity["device_id"]) or {}, made_up.states[entity_id]["attributes"]
-        names = (attributes["friendly_name"], entity.get("name"), device.get("name"))
+        shown = entity["area_id"] and entity.get("name") or attributes["friendly_name"]   # names.py
+        names = (shown, entity.get("name"), device.get("name"))
         members = attributes.get("entity_id")
         rows.append(HOME.Row(entity_id, entity["platform"], tuple(dict.fromkeys(n for n in names if n)), entity["device_id"],
                              entity["area_id"] or device.get("area_id"), tuple(members) if members else None, "plug" in device.get("model", "").lower()))

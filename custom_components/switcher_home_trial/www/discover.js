@@ -23,8 +23,11 @@ export function areaOf(hass, id) {
   return (e && (e.area_id || (e.device_id && hass.devices[e.device_id]?.area_id))) || null;
 }
 
+// As on Home Assistant's own pages: with a name and a room of its own, a light of a double switch isn't called after its
+// device any more. friendly_name still starts with the device's name. (In Python: names.py)
 export function nameOf(hass, id) {
   const e = hass.entities[id], device = e?.device_id && hass.devices[e.device_id];
+  if (e?.name && e.area_id) return e.name;
   return hass.states[id]?.attributes?.friendly_name || e?.name || device?.name_by_user || device?.name || id;
 }
 

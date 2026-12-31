@@ -10,7 +10,6 @@ import probatio
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
@@ -22,6 +21,7 @@ from .alerts import Alerts, dismiss_all
 from .const import (
     CONF_GUARD, CONF_PHONES, CONF_UPDATES, DOMAIN, GUARD_CHOICES, SIGNAL_GUARD, SIGNAL_UPDATES, UPDATES_CHOICES)
 from .guard import Guard
+from .names import shown_name
 from .remote import Remote
 from .updates import Updates
 from .watches import Watches
@@ -87,8 +87,7 @@ class Care:
         return self.hass.config.language == "he"
 
     def name(self, entity_id):
-        state, entity = self.hass.states.get(entity_id), er.async_get(self.hass).async_get(entity_id)
-        return (state and state.name) or (entity and (entity.name or entity.original_name)) or entity_id
+        return shown_name(self.hass, entity_id)
 
     @callback
     def save(self):

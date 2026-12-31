@@ -23,6 +23,8 @@ export async function update(hass, id, change) {
   const entity = {}, device = {};
   if ("name" in change) own ? (entity.name = change.name) : (device.name_by_user = change.name);
   if ("area" in change) (own || e.area_id ? entity : device).area_id = change.area;
+  // Without a room of its own it would be shown with its device's name before the new one
+  if (entity.name && !e.area_id && !("area_id" in entity) && hass.devices[e.device_id]?.area_id) entity.area_id = hass.devices[e.device_id].area_id;
   if (Object.keys(device).length) await hass.callWS({ type: "config/device_registry/update", device_id: e.device_id, ...device });
   if (Object.keys(entity).length) await hass.callWS({ type: "config/entity_registry/update", entity_id: id, ...entity });
 }

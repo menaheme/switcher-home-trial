@@ -650,6 +650,18 @@ async def speaking(ha, acs):
     await did("when it goes off", "מתי הדוד נכבה?", [], "Scheduler")
     await did("the boiler for longer than it may", "תדליק את הדוד לשעתיים", [(BOILER, "on", 3600)], "הכי הרבה")
     await did("the boiler off", "תכבה את הדוד", [(BOILER, "off", 0)], "כיביתי")
+    # A light of a double switch, named and given its device's room (update() in setup-actions.js)
+    entities = await ha.ws(type="config/entity_registry/list")
+    second = next(e for e in entities if e["platform"] == SWITCHER and e["entity_id"].startswith("light.") and e["unique_id"].endswith("-1"))
+    area = await ha.ws(type="config/area_registry/create", name="מרפסת")
+    await ha.ws(type="config/entity_registry/update", entity_id=second["entity_id"], name="ספוט", area_id=area["area_id"])
+    check("its state's name still starts with its device's", (await ha.state(second["entity_id"]))["attributes"]["friendly_name"].endswith(" ספוט"))
+    for verb, done in (("תדליק", "הדלקתי"), ("תכבה", "כיביתי")):
+        said, _, _ = await say(ha, f"{verb} את ספוט")
+        await asyncio.sleep(1.5)
+        check(f"said: {done}: its own name alone", (done in (said or ""), "ספוט" in (said or ""), "תריס" in (said or "")) if said else said, (True, True, False))
+    await ha.ws(type="config/entity_registry/update", entity_id=second["entity_id"], name=None, area_id=None)
+    await ha.ws(type="config/area_registry/delete", area_id=area["area_id"])
     reader = await someone(ha, "reader", "system-read-only")
     for what, text in (("a light", f"תדליק את {lamp}"), ("the boiler", "תדליק את הדוד"), ("an AC", f"תדליק את {its_name}")):
         await did(f"{what}, by someone who may only look", text, [], "לא הצלחתי", who=reader)

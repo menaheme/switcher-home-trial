@@ -173,6 +173,20 @@ class Setup(browser.PageTest):
         self.until(f"() => FakeHA.world.entities['light.shade_spot'].area_id === 'attic' && {IDLE}")
         self.assertIn({"entity_id": "light.shade_spot", "name": "Reading", "area_id": "attic"}, self.asked("entity_registry/update"))
         self.assertNotIn("shade", [m["device_id"] for m in self.asked("device_registry/update")])
+        self.until("() => FakeHA.world.states['light.shade_spot'].attributes.friendly_name === 'Switcher shade Reading'")   # as Home Assistant
+        self.assertEqual(self.row("light.shade_spot").locator(".name").inner_text(), "Reading")
+
+    def test_a_new_name_drops_the_devices(self):
+        """A light of a double switch in its device's room gets that room as its own, or Home Assistant puts the device's name first."""
+        home = homes.big("en")
+        home.entities["light.shade_spot"]["area_id"] = None
+        self.show(home, "names")
+        self.assertEqual(self.row("light.shade_spot").locator(".name").inner_text(), "Switcher shade Spot")
+        self.at("name-light.shade_spot").fill("Reading")
+        self.tap("save")
+        self.until(f"() => FakeHA.world.entities['light.shade_spot'].area_id === 'studio' && {IDLE}")
+        self.assertEqual(self.asked("entity_registry/update"), [{"entity_id": "light.shade_spot", "name": "Reading", "area_id": "studio"}])
+        self.assertEqual(self.row("light.shade_spot").locator(".name").inner_text(), "Reading")
 
     def test_one_that_fails_does_not_stop_the_others(self):
         self.show(homes.fresh("en", 2, 0), "names", before="FakeHA.faults['config/area_registry/create'] = 'no more rooms'")
