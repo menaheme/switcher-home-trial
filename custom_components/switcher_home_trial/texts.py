@@ -111,6 +111,28 @@ def update_failed(hebrew, kind, old, new, problems):
     return f"The update failed: {KINDS[kind][1]}", f"From version {old} to {new}: {said}. This version isn't installed again by itself for two weeks."
 
 
+
+def remote(hebrew, what, day=None):
+    """what: as in remote.py's wrong(); day: when signing in ends"""
+    if hebrew:
+        said = {
+            "app": "האפליקציה Tailscale לא פועלת. הגדרות ← אפליקציות ← Tailscale ← הפעלה.",
+            "signed_out": "Tailscale לא מחובר לחשבון. בדף \"הגדרת הבית\", בשלב \"מבחוץ\", יש קישור לכניסה.",
+            "not_shared": "Tailscale פועל, אבל Home Assistant לא מחובר אליו. בדף \"הגדרת הבית\", בשלב \"מבחוץ\", אפשר לחבר שוב.",
+            "public": "ההגדרה של Tailscale היא funnel, והבית פתוח לכל האינטרנט. בדף \"הגדרת הבית\", בשלב \"מבחוץ\", אפשר לסגור.",
+            "key": f"החיבור של Tailscale יפוג ב-{day}. בדף \"הגדרת הבית\", בשלב \"מבחוץ\", מוסבר איך לבטל את התפוגה.",
+        }[what]
+        return {"public": "הבית פתוח לאינטרנט", "key": "הגישה מבחוץ תיפסק בקרוב"}.get(what, "אין גישה לבית מבחוץ"), said
+    said = {
+        "app": "The Tailscale app isn't running. Settings → Apps → Tailscale → Start.",
+        "signed_out": "Tailscale isn't signed in. The \"Home setup\" page has a link for it, in the step \"Remote\".",
+        "not_shared": "Tailscale is running, but Home Assistant isn't connected to it. The \"Home setup\" page can connect it again, in the step \"Remote\".",
+        "public": "Tailscale is set to funnel, so the home is open to the whole internet. The \"Home setup\" page can close it, in the step \"Remote\".",
+        "key": f"Tailscale's sign-in ends on {day}. The \"Home setup\" page explains how to turn that off, in the step \"Remote\".",
+    }[what]
+    return {"public": "The home is open to the internet", "key": "Reaching the home from outside will stop soon"}.get(what, "The home can't be reached from outside"), said
+
+
 def test(hebrew):
     if hebrew:
         return "בדיקה", "כך ייראו ההתראות מהבית."

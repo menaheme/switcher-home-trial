@@ -99,12 +99,12 @@ class Setup(browser.PageTest):
                 self.until("() => FakeHA.known.live.length > 0")
                 self.tap("next")
                 self.shot(f"setup-care-{language}-{rooms}")
-                self.tap("phone-mobile_app_kitchen")
+                self.tap("phone-mobile_app_kitchen", "next")
                 self.seen(home.t("ההגדרה הושלמה", "Setup is finished"))
                 self.assertEqual(self.at("next").count(), 0)
                 self.fits()
                 self.shot(f"setup-end-{language}-{rooms}")
-                self.assertEqual(self.done(), ["check", "devices", "names", "acs", "groups", "days", "timings", "live", "care"])
+                self.assertEqual(self.done(), ["check", "devices", "names", "acs", "groups", "days", "timings", "live", "care", "remote"])
                 found = self.js("() => P.discover(FakeHA.hass)")
                 self.assertEqual([[i["kind"] for i in r["items"]].count("light_group") for r in found["rooms"]], [1] * rooms)
                 self.assertEqual([len(g["members"]) for g in found["whole"]], [acs] * (acs > 1))
@@ -258,7 +258,7 @@ class Setup(browser.PageTest):
         self.until("() => !document.querySelector('%s').shadowRoot.querySelector(\"[data-id^='create-']\")" % PAGE)
         groups = [[i["name"], i["area"]] for r in self.js("() => P.discover(FakeHA.hass)")["rooms"] for i in r["items"] if i["kind"] == "light_group"]
         self.assertIn(["Desk", "study"], groups)
-        self.go("care")
+        self.go("remote")
         self.seen("Not finished yet: Devices, Timings, Go live, Alerts")
 
     def group(self, name):
@@ -384,7 +384,7 @@ class Setup(browser.PageTest):
         self.assertEqual(len(self.group("All garden")[2]), 2)
 
     def test_last_step_says_what_is_left(self):
-        self.show(homes.fresh("he", 2, 2), "care")
+        self.show(homes.fresh("he", 2, 2), "remote")
         self.seen("עוד לא הושלם: מכשירים, חדרים, מזגנים, קבוצות, תזמונים, מעבר, התראות")
         self.assertIn("guide.he.md", self.at("guide").get_attribute("href"))
 
@@ -568,6 +568,119 @@ class Setup(browser.PageTest):
         self.js("() => { FakeHA.faults = {}; }")
         self.tap("retry-care")
         self.row("guard").wait_for()
+
+    # --- reaching the home from outside ---
+
+    APP = """{ supported: true, app: 'started', sharing: 'disabled', status: 'NeedsLogin', link: 'https://login.tailscale.com/a/abc', account: null, address: null,
+        key_expires: null, key_expired: false, proxy: false, works: false, doing: null, error: null, why_not: null, used: null, url: null, local_only: [], two_step: true, qr: null }"""
+    SIGNED_IN = "status: 'Running', link: null, account: 'dana@example.com', address: 'https://home.example.ts.net', key_expires: '2027-08-20T10:00:00+00:00'"
+    WORKS = SIGNED_IN + ", sharing: 'serve', proxy: true, works: true, url: 'https://home.example.ts.net', key_expires: null, qr: ['10101', '01110', '11011', '01010', '10001']"
+
+    def remote(self, home, more="", **props):
+        self.show(home, "remote", before=f"FakeHA.remote = {{ ...{self.APP}, {more} }};", **props)
+
+    def state(self, **more):
+        self.js("more => Object.assign(FakeHA.remote, more)", more)
+
+    def parts(self):
+        return [self.row(f"remote-{part}").get_attribute("data-state") for part in ("install", "sign-in", "connect")]
+
+    def test_reaching_the_home_from_outside(self):
+        for language, works in (("en", "The home is connected to Tailscale"), ("he", "הבית מחובר ל-Tailscale")):
+            with self.subTest(language):
+                self.show(homes.lights_only(language), "remote", before=f"FakeHA.remote = {{ ...{self.APP}, app: null }};")
+                self.assertEqual(self.parts(), ["now", "later", "later"])
+                self.assertNotIn("remote", self.done())
+                self.shot(f"setup-remote-install-{language}")
+                self.fits()
+                self.tap("install-remote")
+                self.row("remote-install").locator("[aria-busy='true']").wait_for()
+                self.state(app="started", doing=None)
+                self.at("sign-in").wait_for()                       # found by itself
+                self.assertEqual([self.at("sign-in").get_attribute(a) for a in ("href", "target", "rel")], ["https://login.tailscale.com/a/abc", "_blank", "noreferrer"])
+                self.shot(f"setup-remote-sign-in-{language}")
+                self.js(f"() => Object.assign(FakeHA.remote, {{ {self.SIGNED_IN} }})")
+                self.at("connect-remote").wait_for()
+                self.assertEqual(self.parts(), ["done", "done", "now"])
+                self.shot(f"setup-remote-connect-{language}")
+                self.fits()
+                self.tap("connect-remote")
+                self.row("remote-connect").locator("[aria-busy='true']").wait_for()
+                self.js("() => { FakeHA.faults['switcher_home_trial/remote/get'] = 'Connection lost'; }")   # Home Assistant restarts
+                self.page.wait_for_timeout(3500)
+                self.assertEqual(self.page.locator(PAGE).get_by_text("Connection lost").count(), 0)
+                self.js(f"() => {{ FakeHA.faults = {{}}; Object.assign(FakeHA.remote, {{ {self.WORKS}, doing: null }}); }}")
+                self.seen(works)
+                self.assertIn("remote", self.done())
+                self.assertIn("dana@example.com", self.row("remote-phone").inner_text())
+                self.assertGreater(self.row("remote-phone").locator("img").evaluate("i => i.naturalWidth"), 0)
+                self.shot(f"setup-remote-works-{language}")
+                self.fits()
+                self.assertEqual(self.asked("remote/do"), [{"action": "install"}, {"action": "connect"}])
+
+    def test_remote_when_it_can_not_be_done_here(self):
+        self.show(homes.lights_only("en"), "remote")
+        self.seen("installed with its own operating system")
+        self.assertIn("remote", self.done())
+
+    def test_no_access_from_outside_needed(self):
+        self.remote(homes.lights_only("he"), "app: null")
+        self.tap("no-remote")
+        self.seen("בחרתם בלי גישה מבחוץ")
+        self.assertIn("remote", self.done())
+        self.tap("no-remote")
+        self.at("install-remote").wait_for()
+        self.assertNotIn("remote", self.done())
+
+    def test_connecting_waits_when_a_restart_would_disturb(self):
+        self.remote(homes.lights_only("en"), self.SIGNED_IN + ", why_not: 'schedule'")
+        self.assertTrue(self.at("connect-remote").is_disabled())
+        self.seen("A timing is due within a quarter of an hour")
+        self.state(proxy=True)          # then nothing restarts
+        self.go("care")
+        self.go("remote")
+        self.seen("doesn't have to restart")
+        self.assertFalse(self.at("connect-remote").is_disabled())
+
+    def test_what_went_wrong_with_remote(self):
+        for more, says in (("error: { code: 'https', said: null }", "HTTPS Certificates aren't on"), ("error: { code: 'connect', said: 'no room' }", "Connecting didn't work. no room"),
+                           ("error: { code: 'busy', said: null }", "busy with a backup"), ("sharing: 'funnel'", "open to the whole internet")):
+            with self.subTest(more):
+                self.remote(homes.lights_only("en"), f"{self.SIGNED_IN}, {more}")
+                self.assertIn(says, self.page.locator(f"{PAGE} [role='alert']").first.inner_text())
+                self.assertEqual(self.at("connect-remote").count(), 1)
+
+    def test_what_is_good_to_do_for_remote(self):
+        self.remote(homes.lights_only("en"), self.WORKS + ", key_expires: '2027-03-20T10:00:00+00:00', url: 'https://old.example.com', local_only: [{ id: 'u2', name: 'Noa' }], two_step: false, used: '2027-03-06T06:10:00+00:00'")
+        self.seen("Someone got in through Tailscale")
+        self.assertIn("https://old.example.com", self.row("remote-url").inner_text())
+        self.assertIn("The connection ends on", self.row("remote-key").inner_text())
+        self.assertEqual(self.row("two-step").count(), 1)
+        self.shot("setup-remote-to-do-en")
+        self.fits()
+        self.assertEqual(self.asked("auth/update"), [])   # only when it is asked for
+        self.tap("allow-u2")
+        self.row("local-u2").wait_for(state="detached")
+        self.assertEqual(self.asked("auth/update"), [{"user_id": "u2", "local_only": False}])
+        self.tap("use-address")
+        self.assertEqual(self.asked("remote/do"), [{"action": "address"}])
+
+    def test_turning_remote_off_asks_first(self):
+        self.remote(homes.lights_only("en"), self.WORKS)
+        self.tap("leave-remote", "stay", "leave-remote")
+        self.assertEqual(self.asked("remote/do"), [])
+        self.tap("leave-now")
+        self.seen("Turning off")
+        self.state(doing=None, works=False, app="stopped", sharing="disabled", status=None)
+        self.at("install-remote").wait_for()
+        self.assertEqual(self.asked("remote/do"), [{"action": "stop"}])
+
+    def test_remote_that_can_not_be_read(self):
+        self.show(homes.lights_only("en"), "remote", before="FakeHA.faults['switcher_home_trial/remote/get'] = 'The Supervisor is busy'")
+        self.seen("The Supervisor is busy")
+        self.js("() => { FakeHA.faults = {}; }")
+        self.tap("retry-remote")
+        self.seen("installed with its own operating system")
 
     def test_days(self):
         self.show(homes.one_light("en"), "days")

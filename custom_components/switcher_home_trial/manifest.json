@@ -1,7 +1,7 @@
 {
   "domain": "switcher_home_trial",
   "name": "Switcher home (trial)",
-  "after_dependencies": ["backup"],
+  "after_dependencies": ["backup", "hassio"],
   "codeowners": ["@menaheme"],
   "config_flow": true,
   "dependencies": ["conversation", "frontend", "http", "panel_custom", "sun", "switcher_kis", "websocket_api"],
@@ -9,7 +9,7 @@
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/menaheme/switcher-home-trial/issues",
-  "requirements": [],
+  "requirements": ["PyQRCode==1.2.1"],
   "single_config_entry": true,
-  "version": "0.0.18"
+  "version": "0.0.19"
 }

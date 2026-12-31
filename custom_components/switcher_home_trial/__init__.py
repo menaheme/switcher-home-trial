@@ -18,6 +18,7 @@ from . import ac_commands, ac_settings, panels, setup_page
 from .care import Care, async_forget as async_forget_care, async_setup as async_setup_care
 from .const import DOMAIN, HAS_SETTINGS, SERVICE_TURN_ON_WITH
 from .days import Days, async_forget as async_forget_days
+from .remote import async_setup as async_setup_remote
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.CONVERSATION, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
@@ -52,6 +53,7 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
     setup_page.async_setup(hass)
     panels.async_setup(hass)
     async_setup_care(hass)
+    async_setup_remote(hass)
     return True
 
 

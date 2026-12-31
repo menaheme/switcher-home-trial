@@ -10,6 +10,7 @@
 window.FakeHA = (() => {
   const F = { calls: [], ran: [], logbook: [], days: {}, listeners: new Set(), cards: [], schedules: [], tags: {}, faults: {}, lag: 150, nextId: 1,
     version: "www", backup: "daily", also: [], known: { devices: [], skipped: [], live: [], checked: {}, unusable: {}, without_codes: [] }, flows: {},
+    remote: { supported: false },
     care: { guard: { choice: "watch", on_duty: false, start: null, end: null, kept: [], warnings: [], found: [] }, phones: { there: [{ service: "mobile_app_kitchen", name: "Kitchen tablet" }], chosen: [] },
       updates: { choice: "tell", waiting: [], why: null, current: null, log: [] }, alerts: { open: [], told: [] } }, notSent: [], answers: [], system: {},
     holidays: [["Passover", "2027-04-22", "2027-04-23"], ["Rosh Hashana", "2027-10-02", "2027-10-04"]].map(([summary, start, end]) => ({ summary, start: { date: start }, end: { date: end } })) };
@@ -205,6 +206,13 @@ window.FakeHA = (() => {
         for (const k of ["guard", "updates"]) if (data[k]) F.care[k].choice = data[k];
         if (data.phones) F.care.phones.chosen = data.phones;                                 // and the same answer as get
       case "switcher_home_trial/care/get": return Promise.resolve(copy(F.care));
+      case "switcher_home_trial/remote/get": return Promise.resolve(copy(F.remote));
+      case "switcher_home_trial/remote/do":
+        F.remote.doing = data.action;                                                        // the test says when it is done
+        return Promise.resolve({ doing: data.action });
+      case "config/auth/update":
+        F.remote.local_only = F.remote.local_only.filter((u) => u.id !== data.user_id);
+        return Promise.resolve({});
       case "switcher_home_trial/care/test": return Promise.resolve({ failed: data.phones.filter((p) => F.notSent.includes(p)) });
       case "switcher_home_trial/setup/flash": return new Promise((done) => later(1000, () => done({ also: F.also })));
       default: return Promise.reject({ code: "unknown_command", message: type });

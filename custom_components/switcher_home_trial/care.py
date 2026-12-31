@@ -1,5 +1,5 @@
-"""Looks after the home once a minute: the guard, what the owner is alerted to, and updates. And the setup page's step where
-these are chosen; its commands are for administrators only.
+"""Looks after the home once a minute: the guard, what the owner is alerted to, updates, and whether the home can still
+be reached from outside. And the setup page's step where these are chosen; its commands are for administrators only.
 """
 
 import logging
@@ -22,13 +22,14 @@ from .alerts import Alerts, dismiss_all
 from .const import (
     CONF_GUARD, CONF_PHONES, CONF_UPDATES, DOMAIN, GUARD_CHOICES, SIGNAL_GUARD, SIGNAL_UPDATES, UPDATES_CHOICES)
 from .guard import Guard
+from .remote import Remote
 from .updates import Updates
 from .watches import Watches
 
 BOOT = f"{DOMAIN}_boot"
 SAVE_DELAY = 10                     # seconds
 SETTLES = timedelta(minutes=3)      # after a start, until the devices are found
-WAIT_FOR_START = ("guard", "watches")
+WAIT_FOR_START = ("guard", "watches", "remote")
 
 
 def _store(hass):
@@ -64,6 +65,7 @@ class Care:
         self.saved = await self._store.async_load() or {}
         self.once = timings.Once(self)
         self.guard, self.alerts, self.updates, self.watches = Guard(self), Alerts(self), Updates(self), Watches(self)
+        self.remote = Remote(self)
 
     @callback
     def async_start(self):
@@ -72,6 +74,7 @@ class Care:
         def begin(_hass):
             self._began = dt_util.utcnow()
             self.alerts.async_restore()
+            self.remote.async_resume()
             self.entry.async_on_unload(async_track_time_change(self.hass, self._tick, second=30))
 
         self.entry.async_on_unload(async_at_started(self.hass, begin))
@@ -97,7 +100,7 @@ class Care:
     @callback
     def _tick(self, _now):
         now = dt_util.utcnow()
-        for name in ("once", "guard", "watches", "alerts", "updates"):
+        for name in ("once", "guard", "watches", "alerts", "updates", "remote"):
             if name not in self._busy and (now - self._began >= SETTLES or name not in WAIT_FOR_START):
                 self.entry.async_create_background_task(self.hass, self._run(name, now), f"{DOMAIN} {name}")
 

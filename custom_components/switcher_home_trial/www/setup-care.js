@@ -1,4 +1,4 @@
-// The setup page's last step: how the home looks after itself. Who is told when something is wrong, what the guard does on
+// The setup page's step about how the home looks after itself. Who is told when something is wrong, what the guard does on
 // Shabbat and holidays, and which updates are installed at night. care.py answers with all of it and saves what is chosen;
 // this only shows it. What the phones are sent is in texts.py.
 

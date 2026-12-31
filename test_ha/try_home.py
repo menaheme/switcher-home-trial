@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -247,6 +248,7 @@ async def main():
         check("what someone chose for today survives a restart", await day(ha), ("shabbat_eve", "shabbat", True))
         check("a holiday that was removed stays away", gone in {e["uid"] for e in await holidays(ha)}, False)
         await back_after_a_restart(ha, renamed)
+        await web_settings()
         await removed(ha)
         check("no errors in the log after a restart", await ha.errors(), [])
 
@@ -451,6 +453,8 @@ async def setup_page(ha, acs):
     check("a check of something else is refused", text, "Not a Switcher device")
     check("the backup's settings are where the page reads them", (await ha.ws(type="backup/config/info"))["config"]["schedule"]["recurrence"], "never")
     config = await ha.ws(type="get_config")
+    check("reaching it from outside isn't possible without a Supervisor", await ha.ws(type=f"{PRODUCT}/remote/get"), {"supported": False})
+    check("and nothing is tried", (await ha.ws(type=f"{PRODUCT}/remote/do", action="install")).get("error"), "Only Home Assistant's own operating system can do this")
     check("and the home's own", [key for key in ("version", "components", "time_zone", "country", "latitude", "longitude") if key not in config], [])
 
 
@@ -576,6 +580,8 @@ async def not_for_others(ha):
         check(f"but not to {command}", (await guest.ws(type=f"{SETUP}/{command}", **data)).get("error"), "Unauthorized")
     for command, data in (("get", {}), ("save", {"guard": "off"}), ("test", {"phones": []})):
         check(f"nor to {command} what looks after the home", (await guest.ws(type=f"{PRODUCT}/care/{command}", **data)).get("error"), "Unauthorized")
+    for command, data in (("get", {}), ("do", {"action": "stop"})):
+        check(f"nor to {command} what reaches it from outside", (await guest.ws(type=f"{PRODUCT}/remote/{command}", **data)).get("error"), "Unauthorized")
     check("the guest has the other pages", sorted(path for path in await guest.ws(type="get_panels") if path in PAGES), sorted(set(PAGES) - set(FOR_ADMINISTRATORS)))
     known = await guest.ws(type=f"{PRODUCT}/home")
     check("and what they ask", known, await ha.ws(type=f"{PRODUCT}/home"))
@@ -1033,6 +1039,30 @@ async def back_after_a_restart(ha, schedule_id):
 
     check("the schedule with the new name works again after a restart", await until("its switch", works, 30), "New name")
     await ha.http("/api/scheduler/remove", {"schedule_id": schedule_id})
+
+
+async def web_settings():
+    """What remote access changes in Home Assistant's web settings, with its own code but in a folder of its own: this Home Assistant
+    keeps running with the ones it has."""
+    from homeassistant.core import HomeAssistant as Core
+
+    sys.path.insert(0, CONFIG)
+    from custom_components.switcher_home_trial import remote, web_settings as web
+
+    with tempfile.TemporaryDirectory() as folder:
+        hass = Core(folder)
+        store = await web._store(hass)
+        before = dict(store.stable)
+        await web.async_try(hass)
+        same = lambda config: {k: v for k, v in config.items() if k not in (*web.NOT_SETTINGS, "use_x_forwarded_for", "trusted_proxies")}   # noqa: E731
+        check("Tailscale is let in from the next start", (store.pending["use_x_forwarded_for"], store.pending["trusted_proxies"]), (True, ["127.0.0.1/32"]))
+        check("and nothing else changes", (same(store.pending), dict(store.stable)), (same(before), before))
+        check("this start has nothing to confirm", await web.async_keep(hass), False)
+        await web.async_forget(hass)
+        check("and it can be taken back", store.pending, None)
+        await hass.async_stop(force=True)
+    code = remote.qr("https://home.example.ts.net")
+    check("the code for phones", ({len(row) for row in code}, set("".join(code)), code[0].strip("0")), ({len(code)}, {"0", "1"}, ""))
 
 
 async def removed(ha):

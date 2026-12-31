@@ -20,7 +20,7 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - **A boiler that turns itself off:** its switch here always sends the Switcher a time to turn off, 150 minutes unless you set less in the
   options. It works even if Home Assistant has stopped. Home Assistant's own switch for the boiler doesn't do that.
 - **A lamp with two wall switches is shown once:** choose the second switch in the options, and it is hidden.
-- **A setup page**, "Home setup" in the sidebar, for administrators. It has nine steps, in any order and as often as needed:
+- **A setup page**, "Home setup" in the sidebar, for administrators. It has ten steps, in any order and as often as needed:
   - what is still missing (version, Switcher, Scheduler, location, backup), and where to fix it;
   - the devices that were found;
   - names and rooms: it suggests a room from each device's name. "Which lamp is this?" switches a lamp for 10 seconds and
@@ -31,7 +31,8 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   - Shabbat and holidays: what today and tomorrow are, and the coming year's holidays;
   - timings: which devices have one here, and the way to the page that adds them;
   - moving over from the Switcher app: you turn off each device's timings there, and tick it here;
-  - looking after the home: which phones get alerts, what the guard does, and what is done with updates.
+  - looking after the home: which phones get alerts, what the guard does, and what is done with updates;
+  - reaching the home from outside, for whoever wants it (below).
 
   It suggests, and changes only what you confirm. Nothing changes in the Switcher app.
 - **It knows Shabbat, holidays and their eves,** as they are kept in Israel. The holidays are computed, so they don't run out and nothing is
@@ -57,6 +58,11 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - **A Shabbat and holiday guard:** from sunset on the eve until 20 minutes after sunset at the end, it notices a device that isn't as its
   last timing left it. It starts by only watching. You can have it put the device back, or turn it off. It keeps only devices that have a
   timing for those days, never moves a shutter, and stops correcting a device after 3 times in an hour.
+- **Reaching the home from outside,** through the owner's own [Tailscale](https://tailscale.com) account: a private network of the home
+  and your phones, with nothing open to the internet. The setup page installs the Tailscale app, shows the link to sign in, sets Home
+  Assistant up to answer, and shows a code to scan with each phone. Two settings are changed by hand at Tailscale, and the page
+  links to them. Home Assistant restarts once; if its new web settings don't work, it returns to the old ones by itself. You are told if the
+  home can't be reached any more, or if it was opened to the whole internet.
 - **Alerts to the phones you choose:** a device that isn't connected for 3 hours, a timing that wasn't carried out, timings that stopped
   working, no recent backup, what the guard found, and updates. They wait at night, on Shabbat and on holidays.
 - **Updates:** it tells you about them, or installs them at night if you choose that: Home Assistant, its operating system,
@@ -81,6 +87,8 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - The guard can't know that someone switched a device on purpose. To do that on Shabbat or a holiday, turn the guard off first.
 - Speaking changes no timing yet, and says nothing about a shutter's. How well speech becomes text depends on the browser, or on the
   phone's keyboard. Either may use its maker's service for that.
+- Access from outside can be set up here only on Home Assistant's own operating system, and needs a Google, Microsoft, Apple or GitHub
+  account: Tailscale has no sign-up by e-mail. Home Assistant Cloud is another way, paid, which this integration doesn't set up.
 - Alerts need the Home Assistant app on a phone. If Home Assistant itself stops, nothing can tell you.
 
 ## Try it on a test Home Assistant

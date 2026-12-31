@@ -1,12 +1,13 @@
-"""A stand-in for the little of Home Assistant that guard.py, alerts.py, watches.py and updates.py use, with a clock that the
+"""A stand-in for the little of Home Assistant that guard.py, alerts.py, watches.py, updates.py and remote.py use, with a clock that the
 test sets. What the schedules want is set by the test too: timings.py is only tried in a running Home Assistant.
 """
 
+import asyncio
 import importlib
 import os
 import sys
 import types
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 from zoneinfo import ZoneInfo
 
@@ -39,25 +40,30 @@ def _slug(text):
 
 
 def _library():
-    dt = _module("homeassistant.util.dt", utcnow=lambda: Clock.now, now=lambda: Clock.now, as_local=lambda t: t.astimezone(ZONE))
+    dt = _module("homeassistant.util.dt", utcnow=lambda: Clock.now, now=lambda: Clock.now, as_local=lambda t: t.astimezone(ZONE),
+                 as_utc=lambda t: t.astimezone(timezone.utc), parse_datetime=lambda text: datetime.fromisoformat(text) if text else None)
     notes = _module("homeassistant.components.persistent_notification",
                     async_create=lambda hass, text, title, key: hass.notes.__setitem__(key.split("-", 1)[1], (title, text)),
                     async_dismiss=lambda hass, key: hass.notes.pop(key.split("-", 1)[1], None))
+    commands = _module("websocket_api", websocket_command=lambda _schema: lambda f: f, require_admin=lambda f: f, async_response=lambda f: f)
     registries = {
         "device_registry": _module("dr", async_get=lambda hass: hass, async_entries_for_config_entry=lambda hass, _entry_id: hass.devices),
         "entity_registry": _module("er", async_get=lambda hass: hass,
                                    async_entries_for_device=lambda hass, device_id: [e for e in hass.entities.values() if e.device_id == device_id]),
     }
     has = {
-        "probatio": _module("probatio", Invalid=Invalid),
+        "probatio": _module("probatio", Invalid=Invalid, Required=lambda key: key, In=lambda some: some),
         "homeassistant.const": _module("const", ATTR_ENTITY_ID="entity_id", STATE_ON="on", STATE_OFF="off", STATE_UNAVAILABLE="unavailable"),
-        "homeassistant.core": _module("core", callback=lambda f: f),
+        "homeassistant.core": _module("core", callback=lambda f: f, HomeAssistant=object),
         "homeassistant.exceptions": _module("exceptions", HomeAssistantError=HomeAssistantError),
-        "homeassistant.components": _module("components", persistent_notification=notes),
+        "homeassistant.components": _module("components", persistent_notification=notes, websocket_api=commands),
         "homeassistant.components.backup.const": _module("backup.const", DATA_MANAGER=MANAGER),
         "homeassistant.components.backup.manager": _module("backup.manager", BackupManagerState=types.SimpleNamespace(IDLE="idle")),
         "homeassistant.helpers": _module("helpers", **registries),
         "homeassistant.helpers.dispatcher": _module("dispatcher", async_dispatcher_send=lambda hass, signal: hass.signals.append(signal)),
+        "homeassistant.helpers.hassio": _module("hassio", is_hassio=lambda hass: True),
+        "homeassistant.helpers.aiohttp_client": _module("aiohttp_client", async_get_clientsession=None),
+        "aiohttp": _module("aiohttp", ClientError=type("ClientError", (Exception,), {}), ClientTimeout=lambda total: total),
         "homeassistant.util": _module("util", dt=dt, slugify=_slug),
         "homeassistant.util.dt": dt,
     }
@@ -77,7 +83,7 @@ def load():
     package.timings = asked
     switch = _module("integration.switch", switcher_id=lambda hass, entity_id: hass.entities[entity_id].device_id if entity_id in hass.entities else None)
     with mock.patch.dict(sys.modules, {**_library(), "integration": package, "integration.timings": asked, "integration.switch": switch}):
-        return {name: importlib.import_module(f"integration.{name}") for name in ("texts", "guard", "alerts", "watches", "updates", "guard_rules")}
+        return {name: importlib.import_module(f"integration.{name}") for name in ("texts", "guard", "alerts", "watches", "updates", "guard_rules", "remote")}
 
 
 class State:
@@ -99,7 +105,22 @@ class Hass:
         self.services = types.SimpleNamespace(
             async_call=self._call, has_service=lambda _domain, name: name in self.phones,
             async_services_for_domain=lambda _domain: {**dict.fromkeys(self.phones), "persistent_notification": None})
+        self.config = types.SimpleNamespace(external_url=None, async_update=self._update)
+        self.users = []
+        self.auth = types.SimpleNamespace(async_get_users=self._users, async_get_enabled_mfa=self._two_step)
         self.config_entries = types.SimpleNamespace(async_entries=self._entries)
+
+    async def _update(self, external_url):
+        self.config.external_url = external_url
+
+    async def _users(self):
+        return self.users
+
+    async def _two_step(self, _user):
+        return {}
+
+    async def async_add_executor_job(self, work, *data):
+        return work(*data)
 
     def _entries(self, domain, include_disabled=True):
         return [types.SimpleNamespace(entry_id=domain, data={"device_name": "Dana's phone"})]
@@ -153,11 +174,16 @@ class Care:
         days = types.SimpleNamespace(saved={"added": [], "removed": [], "manual": {}})
         boilers = {"b": types.SimpleNamespace(entity_id="switch.boiler")}
         self.entry = types.SimpleNamespace(options=options, created_at=Clock.now, entry_id="entry",
+                                           async_create_background_task=self._in_background,
                                            runtime_data=types.SimpleNamespace(days=days, boilers=boilers))
         self.logger = mock.Mock()
         self.boot, self.saves = {"id": object(), "at": Clock.now}, 0
         self.guard, self.alerts = files["guard"].Guard(self), files["alerts"].Alerts(self)
         self.watches, self.updates = files["watches"].Watches(self), files["updates"].Updates(self)
+        self.remote, self.task = files["remote"].Remote(self), None
+
+    def _in_background(self, _hass, work, _name):
+        self.task = asyncio.create_task(work)
 
     def save(self):
         self.saves += 1

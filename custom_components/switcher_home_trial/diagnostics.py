@@ -121,4 +121,6 @@ def _care(care, label):
                     "current": updates["current"] and {k: updates["current"][k] for k in ("kind", "from", "to", "step", "since")}},
         # The titles have no names in them (texts.py); the texts do
         "alerts": {"phones": len(care.alerts.phones), "open": sorted(alerts["open"]), "told": [{"title": a["title"], "at": a["at"]} for a in alerts["told"]]},
+        # Without the address, and without what the Supervisor said about a fault
+        "remote": {**{k: care.remote.saved[k] for k in ("on", "bad")}, "error": (care.remote.saved["error"] or {}).get("code")},
     }

@@ -1,4 +1,4 @@
-// The setup page (switcher-home-trial-setup): nine steps that can be done in any order, left and reopened at any time.
+// The setup page (switcher-home-trial-setup): ten steps that can be done in any order, left and reopened at any time.
 // Everything is a suggestion until someone confirms it. What is done is read from Home Assistant each time; only what can't
 // be read there is remembered, by setup_page.py. Adding a room or a device later is done on the same page.
 
@@ -9,10 +9,11 @@ import { listAll } from "./schedules.js";
 import { CARE_TEXT, withCare } from "./setup-care.js";
 import { FIRST_TEXT, withFirst } from "./setup-first.js";
 import { createGroup, hide, ownerOf, putInRoom, removeGroup, roomNamed, schedulesOf, setMembers, update } from "./setup-actions.js";
+import { REMOTE_TEXT, withRemote } from "./setup-remote.js";
 import { VOICE_TEXT, withVoice } from "./setup-voice.js";
 import { entitiesOf } from "./timing-model.js";
 
-const STEPS = ["check", "devices", "names", "acs", "groups", "days", "timings", "live", "care"];
+const STEPS = ["check", "devices", "names", "acs", "groups", "days", "timings", "live", "care", "remote"];
 const KINDS = ["light", "ac", "boiler", "plug", "cover"];
 const DAY_KINDS = ["regular", "shabbat_eve", "shabbat", "holiday_eve", "holiday"];   // as in day_kinds.py
 const NEEDS = [2026, 12];          // Home Assistant's version
@@ -25,8 +26,8 @@ const TIMINGS_LINK = "/switcher-home-timings";   // panels.py
 const TEXT = {
   he: {
     title: "הגדרת הבית", steps: "שלבים", next: "הבא", back: "הקודם", done: "בוצע",
-    short: { check: "בדיקה", devices: "מכשירים", names: "חדרים", acs: "מזגנים", groups: "קבוצות", days: "שבת וחג", timings: "תזמונים", live: "מעבר", care: "התראות" },
-    long: { check: "בדיקה לפני שמתחילים", devices: "המכשירים שנמצאו", names: "שמות וחדרים", acs: "בדיקת המזגנים", groups: "קבוצות", days: "שבתות וחגים", timings: "תזמונים", live: "מעבר מהאפליקציה של Switcher", care: "הבית שומר על עצמו" },
+    short: { check: "בדיקה", devices: "מכשירים", names: "חדרים", acs: "מזגנים", groups: "קבוצות", days: "שבת וחג", timings: "תזמונים", live: "מעבר", care: "התראות", remote: "מבחוץ" },
+    long: { check: "בדיקה לפני שמתחילים", devices: "המכשירים שנמצאו", names: "שמות וחדרים", acs: "בדיקת המזגנים", groups: "קבוצות", days: "שבתות וחגים", timings: "תזמונים", live: "מעבר מהאפליקציה של Switcher", care: "הבית שומר על עצמו", remote: "גישה לבית מבחוץ" },
     ok: "תקין", bad: "צריך טיפול", unknown: "לא ניתן לבדוק", wait: "בודק…",
     checks: {
       version: ["Home Assistant מעודכן", "צריך גרסה 2026.12 או חדשה יותר.", "לעדכונים"],
@@ -80,14 +81,15 @@ const TEXT = {
     liveAsk: "התזמונים שלהם באפליקציה כבויים", allLive: "כולם כבויים", offHere: (n) => (n === 1 ? "אחד כבוי" : `${n} כבויים`),
     stays: "אלה נשארים באפליקציה, כי אי אפשר לשלוט בהם מכאן:",
     ...CARE_TEXT.he,
+    ...REMOTE_TEXT.he,
     ...VOICE_TEXT.he,
     ...FIRST_TEXT.he,
     finished: "ההגדרה הושלמה. חזרו לכאן כדי להוסיף מכשיר או חדר.", left: (steps) => `עוד לא הושלם: ${steps}`,
   },
   en: {
     title: "Home setup", steps: "Steps", next: "Next", back: "Back", done: "done",
-    short: { check: "Check", devices: "Devices", names: "Rooms", acs: "ACs", groups: "Groups", days: "Shabbat", timings: "Timings", live: "Go live", care: "Alerts" },
-    long: { check: "Before you start", devices: "Devices found", names: "Names and rooms", acs: "Check the ACs", groups: "Groups", days: "Shabbat and holidays", timings: "Timings", live: "Move over from the Switcher app", care: "Looking after the home" },
+    short: { check: "Check", devices: "Devices", names: "Rooms", acs: "ACs", groups: "Groups", days: "Shabbat", timings: "Timings", live: "Go live", care: "Alerts", remote: "Remote" },
+    long: { check: "Before you start", devices: "Devices found", names: "Names and rooms", acs: "Check the ACs", groups: "Groups", days: "Shabbat and holidays", timings: "Timings", live: "Move over from the Switcher app", care: "Looking after the home", remote: "Reaching the home from outside" },
     ok: "OK", bad: "Needs attention", unknown: "Couldn't be checked", wait: "Checking…",
     checks: {
       version: ["Home Assistant is up to date", "Version 2026.12 or newer is needed.", "Updates"],
@@ -141,6 +143,7 @@ const TEXT = {
     liveAsk: "Their timings in the app are off", allLive: "All of them are off", offHere: (n) => `${n} off`,
     stays: "These stay in the app, because they can't be controlled from here:",
     ...CARE_TEXT.en,
+    ...REMOTE_TEXT.en,
     ...VOICE_TEXT.en,
     ...FIRST_TEXT.en,
     finished: "Setup is finished. Come back here to add a device or a room.", left: (steps) => `Not finished yet: ${steps}`,
@@ -149,7 +152,7 @@ const TEXT = {
 
 const LOOK = `${PAGE_STYLE}
   nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-  @media (min-width: 600px) { nav { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+  @media (min-width: 600px) { nav { grid-template-columns: repeat(10, minmax(0, 1fr)); } }
   nav button { display: grid; gap: 1px; place-content: center; justify-items: center; min-height: 52px; padding: 2px; font-size: 13px; }
   nav button[aria-current] { border-color: var(--primary-color); color: var(--primary-color); font-weight: 600; }
   nav .mark { height: 14px; font-size: 12px; line-height: 14px; }`;
@@ -157,7 +160,7 @@ const LOOK = `${PAGE_STYLE}
 const NEW = "new:", OTHER = "other", FIT = "fit:";
 const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
-class SetupPage extends withCare(withFirst(withVoice(Page))) {
+class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
   static style = LOOK;
   static text = TEXT;
   drafts = new Map();     // device or suggestion -> { name?, room?, other? }: typed or chosen, not saved yet
@@ -173,7 +176,7 @@ class SetupPage extends withCare(withFirst(withVoice(Page))) {
 
   connectedCallback() { if (this._hass) { this.askAll(); this.askHolidays(); } }   // it may have been left for Home Assistant's settings, or its calendar
 
-  disconnectedCallback() { clearTimeout(this.timer); }
+  disconnectedCallback() { clearTimeout(this.timer); clearTimeout(this.remoteTimer); }
 
   // --- what is known ---
 
@@ -206,6 +209,7 @@ class SetupPage extends withCare(withFirst(withVoice(Page))) {
     this.askCare();
     this.askVoice();
     this.askFirst();
+    this.askRemote();
   }
 
   // `schedules`: undefined until there is an answer, and null when they can't be read
@@ -325,6 +329,7 @@ class SetupPage extends withCare(withFirst(withVoice(Page))) {
       return ours.length > 0 && ours.every((d) => this.live().includes(d.id));
     }
     if (step === "care") return this.careDone;
+    if (step === "remote") return this.remoteDone;
     if (!this.items.length) return false;
     if (step === "names") return this.named().every((i) => ownerOf(this._hass, i.id).area) && !this.changes().length;
     if (step === "acs") return this.acs.every((ac) => this.acLook(ac).done);
@@ -335,6 +340,7 @@ class SetupPage extends withCare(withFirst(withVoice(Page))) {
     this.step = step;
     if (["timings", "live"].includes(step)) this.askSchedules();   // they are changed on another page
     if (step === "care") { this.askCare(); this.askVoice(); this.askFirst(); }
+    if (step === "remote") this.askRemote();
     try { localStorage.setItem(SEEN, step); } catch { /* it opens at the first step that isn't done */ }
     this.draw();
     this.shadowRoot.querySelector("h2.step").focus({ preventScroll: true });
