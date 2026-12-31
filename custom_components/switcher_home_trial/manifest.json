@@ -4,7 +4,7 @@
   "after_dependencies": ["backup"],
   "codeowners": ["@menaheme"],
   "config_flow": true,
-  "dependencies": ["conversation", "frontend", "http", "panel_custom", "switcher_kis", "websocket_api"],
+  "dependencies": ["conversation", "frontend", "http", "panel_custom", "sun", "switcher_kis", "websocket_api"],
   "documentation": "https://github.com/menaheme/switcher-home-trial",
   "integration_type": "service",
   "iot_class": "local_push",
