@@ -36,10 +36,11 @@ SAID = {
     "only_boiler": ("רק לדוד אפשר לומר לכמה זמן. לא עשיתי כלום.", "Only a boiler can be turned on for a length of time. Nothing was done."),
     "not_so": ("את זה אי אפשר לעשות איתו. לא עשיתי כלום.", "That can't be done with it. Nothing was done."),
     # of a timing
+    "which_timing": ("אפשר לומר מה לעשות ומתי, למשל \"תדליק את האור במטבח כל יום בשקיעה ותכבה ב-23:00\".",
+                     "Say what to do and when, for example \"turn on the kitchen light every day at sunset and turn it off at 11 pm\"."),
     "not_saved": ("לא הבנתי, אז לא שמרתי. אפשר לומר שוב את כל התזמון.", "I didn't understand, so nothing was saved. Please say the whole timing again."),
     "until": ("הבנתי עד מתי, אבל לא ממתי. לא עשיתי כלום.", "I understood until when, but not from when. Nothing was done."),
     "only_on": ("עד מתי אפשר לומר רק כשמדליקים. לא עשיתי כלום.", "Until when can be said only when turning on. Nothing was done."),
-    "one_device": ("תזמון הוא של מכשיר אחד או של קבוצה אחת. לא עשיתי כלום.", "A timing is for one device or one group. Nothing was done."),
     "days": ("את הימים האלה אני לא יודע לתזמן. לא עשיתי כלום. אפשר בדף התזמונים.", "I can't set a timing for those days. Nothing was done. The timings page can."),
     "night": ("אחרי חצות זה כבר היום הבא. אפשר לומר את היום הזה ואת השעה, למשל \"בשבת ב-01:00\". לא עשיתי כלום.",
               "After midnight it is the next day already. Say that day and the hour, for example \"on Saturday at 01:00\". Nothing was done."),
@@ -74,16 +75,17 @@ def _or(names, hebrew):
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])}{' או ' if hebrew else ' or '}{names[-1]}"
 
 
-def _listed(found, hebrew):
-    """[(family, name)]: the names, or how many of each when there are many"""
-    if len(found) <= MOST_CHOICES:
-        return ", ".join(name for _, name in found)
-    counts = []
-    for family, words in FAMILY.items():
-        if n := sum(f == family for f, _ in found):
-            one, more = _in(words, hebrew)
-            counts.append(f"{one} אחד" if hebrew and n == 1 else f"{n} {one if n == 1 else more}")
-    return ", ".join(counts)
+def _count(n, family, hebrew):
+    one, more = _in(FAMILY[family], hebrew)
+    return f"{one} אחד" if hebrew and n == 1 else f"{n} {one if n == 1 else more}"
+
+
+def listed(hebrew, found, longest=None):
+    """[(family, name)]: the names, or how many of each when there are many, or when the names are longer than that"""
+    names = ", ".join(name for _, name in found)
+    if len(found) == 1 or len(found) <= MOST_CHOICES and len(names) <= (longest or len(names)):
+        return names
+    return ", ".join(_count(n, family, hebrew) for family in FAMILY if (n := sum(f == family for f, _ in found)))
 
 
 def _minutes(n, hebrew):
@@ -107,7 +109,7 @@ def done(hebrew, verb, found, failed, settings=None, minutes=None, less=False):
     than was asked for"""
     said = []
     if found:
-        said.append(f"{_in(DONE[verb], hebrew)}: {_listed(found, hebrew)}{_with(settings or {}, hebrew)}.")
+        said.append(f"{_in(DONE[verb], hebrew)}: {listed(hebrew, found)}{_with(settings or {}, hebrew)}.")
     if found and minutes:
         long = _minutes(minutes, hebrew)
         if hebrew:
@@ -115,19 +117,21 @@ def done(hebrew, verb, found, failed, settings=None, minutes=None, less=False):
         else:
             said.append(f"It turns itself off in {long}{', the longest it is set to' if less else ''}.")
     if failed:
-        because = {}
-        for name, why in failed:
-            because.setdefault(why, []).append(name)
-        parts = "; ".join(f"{', '.join(names)}: {_in(WHY_FAILED[why], hebrew)}" for why, names in because.items())
-        said.append(f"{'לא הצלחתי' if hebrew else 'It did not work'}: {parts}.")
+        said.append(f"{'לא הצלחתי' if hebrew else 'It did not work'}: {_because(failed, hebrew)}.")
     return " ".join(said)
+
+
+def _because(failed, hebrew):
+    """[(name, why)]"""
+    because = {}
+    for name, why in failed:
+        because.setdefault(why, []).append(name)
+    return "; ".join(f"{', '.join(names)}: {_in(WHY_FAILED[why], hebrew)}" for why, names in because.items())
 
 
 def ask(hebrew, needs, verb, found, rooms=()):
     """The question back. found: [(family, name)] that it can be, or that it is about; rooms: the names of those that were said"""
     names, families = [name for _, name in found], {family for family, _ in found}
-    if needs == "one":
-        return f"{'תזמון הוא של מכשיר אחד או של קבוצה אחת.' if hebrew else 'A timing is for one device or one group.'} {ask(hebrew, 'which', verb, found)}"
     if needs == "which":
         one = _in(FAMILY[families.pop()], hebrew)[0] if len(families) == 1 else None
         question = (f"איזה {one}?" if one else "למה הכוונה?") if hebrew else (f"Which {one}?" if one else "Which one?")
@@ -139,7 +143,7 @@ def ask(hebrew, needs, verb, found, rooms=()):
     if needs == "verb":
         both = (OPEN, CLOSE) if families == {COVER} else (ON, OFF)
         what = _or([_in(TO_DO[v], hebrew) for v in both], hebrew)
-        return f"מה לעשות? {what}: {_listed(found, True)}?" if hebrew else f"What should I do? {what.capitalize()}: {_listed(found, False)}?"
+        return f"מה לעשות? {what}: {listed(True, found)}?" if hebrew else f"What should I do? {what.capitalize()}: {listed(False, found)}?"
     do, where = _in(TO_DO[verb], hebrew) if verb in TO_DO else "", ", ".join(rooms)
     if hebrew:
         return f"מה {do or 'לעשות'}{f' ({where})' if where else ''}? למשל את האור או את המזגן."
@@ -150,6 +154,8 @@ def ask_when(hebrew, needs, when):
     """What is still missing of a timing"""
     if needs == "hour":
         return "באיזו שעה?" if hebrew else "At what time?"
+    if needs == "end":
+        return "ומתי לכבות? אפשר גם \"אחרי שעה\"." if hebrew else "And when should it turn off? It can also be \"after an hour\"."
     if needs == "often":
         return "רק פעם אחת, או כל שבוע?" if hebrew else "Just once, or every week?"
     early = when.at.minutes % 720
@@ -192,8 +198,8 @@ def _long(minutes, hebrew):
     return f"{hours} וחצי" if hebrew else f"{hours[:-6]} and a half hours" if minutes > 90 else "an hour and a half"
 
 
-def read_back(hebrew, name, plan, settings, today):
-    """The whole timing, and whether to save it"""
+def read_back(hebrew, name, plan, settings, today, left_out=()):
+    """The whole timing, and whether to save it. left_out: [(name, why)] of those that can't be in it"""
     (_, first), *off = plan.times
     said = f"{name}: {_in(TO_DO[plan.verb], hebrew)}{_with(settings, hebrew)} "
     if plan.once:
@@ -212,6 +218,10 @@ def read_back(hebrew, name, plan, settings, today):
             said += f" הוא נכבה לבד אחרי {long}{', כי זה הכי הרבה שהוגדר לו' if plan.cut else ''}."
         else:
             said += f" It turns itself off after {long}{', the longest it is set to' if plan.cut else ''}."
+    if first.base == SUNSET and plan.days in ((SHABBAT,), ("sat",)):
+        said += " זה בשבת עצמה, לא בערב שבת." if hebrew else " That is on Saturday itself, not on Shabbat eve."
+    if left_out:
+        said += f" {'לא נכללים' if hebrew else 'Left out'}: {_because(left_out, hebrew)}."
     return f"{said}{starts(hebrew, plan.start, today)} {'לשמור?' if hebrew else 'Save it?'}"
 
 
@@ -262,11 +272,17 @@ def _short(hebrew, days):
     return ", ".join("–".join(_in(SHORT[d], hebrew) for d in (run[0], run[-1])) if len(run) > 2 else ", ".join(_in(SHORT[d], hebrew) for d in run) for run in runs)
 
 
-def refuse(hebrew, why, words="", family=None):
-    """family: of "none_there", and then `words` are the rooms"""
+def refuse(hebrew, why, words="", family=None, where=(), roomless=0):
+    """family: of "none_there", and then `words` are the rooms, `where` the rooms that have one, and `roomless` how many are in none"""
     if why == "none_there":
-        one = _in(FAMILY[family], hebrew)[0]
-        return f"לא מצאתי {one} ב\"{words}\"." if hebrew else f"I found no {one} in \"{words}\"."
+        one, more = _in(FAMILY[family], hebrew)
+        said = f"לא מצאתי {one} ב\"{words}\"." if hebrew else f"I found no {one} in \"{words}\"."
+        if 0 < len(where) <= MOST_CHOICES:
+            said += f" יש {more} ב: {', '.join(where)}." if hebrew else f" There are {more} in: {', '.join(where)}."
+        if roomless:
+            count = _count(roomless, family, hebrew)
+            said += f" בלי חדר: {count}. חדר בוחרים בדף ההגדרה." if hebrew else f" Without a room: {count}. The setup page puts them in rooms."
+        return said
     if why == "not_understood":
         what = f": \"{words}\"" if words else ""
         return f"לא הבנתי{what}. לא עשיתי כלום." if hebrew else f"I didn't understand{what}. Nothing was done."

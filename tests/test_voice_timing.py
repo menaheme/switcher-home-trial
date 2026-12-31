@@ -111,14 +111,13 @@ class Hebrew(V.Sentences):
             > תכבה את הדוד = off heater""")
 
     def test_which_of_a_room_with_a_group(self):
-        """The group is one of the answers, also with a light from elsewhere. When it is the same lights, it is what was meant."""
+        """A group with a light from elsewhere is switched only by its name. When it is the same lights, it is what was meant."""
         home = homes.big()
         home.group("light.reading", "group", "פינת קריאה", ["light.library_lamp", "light.garden_lamp"], area="library")
         self.check(home, """
-            תדליק את האור בספרייה ב-19:00 = ask one on
-            > המנורה = yes: on library_lamp @ 19:00
-            תדליק את האור בספרייה ב-19:00 = ask one on
-            > פינת קריאה = yes: on reading @ 19:00
+            תדליק את האור בספרייה ב-19:00 = yes: on library_lamp,shade_spot @ 19:00
+            > רק המנורה = yes: on library_lamp @ 19:00
+            תדליק את פינת קריאה ב-19:00 = yes: on reading @ 19:00
             > מחר = yes: on reading @ 19:00 +1d""")
         home.group("light.both", "group", "שתיהן", ["light.library_lamp", "light.shade_spot"])
         self.check(home, """
@@ -131,13 +130,13 @@ class Hebrew(V.Sentences):
             תדליק את האור ב-19:00 = ask room on
             > במרתף = yes: on cellar_lamp @ 19:00
             > מחר = yes: on cellar_lamp @ 19:00 +1d
-            תדליק את כל האורות ב-19:00 = say one_device
+            תדליק את כל האורות ב-19:00 = yes: on 11 things @ 19:00
             תכבה את המזגנים למעלה כל לילה ב-02:00 = yes: off upper_acs @ 02:00 daily
-            תכבה הכל ב-23:00 = say one_device
-            תכבה את האורות במרתף ובגינה ב-23:00 = say one_device
-            תדליק את האור בספרייה ב-19:00 = ask one on
-            > כולם = say one_device
-            תדליק את האור בספרייה כל יום ב-19:00 = ask one on
+            תכבה הכל ב-23:00 = yes: off 20 things @ 23:00
+            תכבה את האורות במרתף ובגינה ב-23:00 = yes: off cellar_lamp,garden_lamp @ 23:00
+            תדליק את האור בספרייה ב-19:00 = yes: on library_lamp,shade_spot @ 19:00
+            > כולם = yes: on library_lamp,shade_spot @ 19:00
+            תדליק את האור בספרייה כל יום ב-19:00 = yes: on library_lamp,shade_spot @ 19:00 daily
             > הספוט = yes: on shade_spot @ 19:00 daily
             תדליק את הדוד בתוך שעה = say later
             תדליק את הדוד לפני שש = say later
@@ -199,6 +198,87 @@ class Hebrew(V.Sentences):
             תדליק את הטרקלין בשקיעה = yes: on salon1 @ sunset
             תדליק את האור בטרקלין ב-20:00 = yes: on salon_all @ 20:00""")
 
+
+    def test_as_someone_really_asked(self):
+        """Said to a phone; the first one was cut at a pause"""
+        self.check(homes.big(), """
+            תעשה לי תזמון שהאור ידלק שעה אחרי הזריחה ויכבה נגיד = ask room on
+            > במרתף = end: on cellar_lamp @ sunrise+60 -?
+            > בשמונה בערב = yes: on cellar_lamp @ sunrise+60 -20:00
+            > כן = save
+            תעשה לי תזמון לשבת שהאור נדלק שעה לפני שקיעה ונכבה בחצות = ask room on
+            > במרתף = often: on cellar_lamp @ sunset-60 -00:00 shabbat
+            > כל ערב שבת = yes: on cellar_lamp @ sunset-60 -00:00 shabbat_eve
+            > לא, בכל שבת = yes: on cellar_lamp @ sunset-60 -00:00 shabbat
+            תעשה תזמון שכל האורות ידלקו שעה לפני השקיעה עד חצות בשבת = often: on 11 things @ sunset-60 -00:00 shabbat
+            > כל שבוע = yes: on 11 things @ sunset-60 -00:00 shabbat
+            תדליק את האורות בכל ערב שבת שעה לפני השקיעה ועד חצות = ask room on
+            > בכל הבית = yes: on 11 things @ sunset-60 -00:00 shabbat_eve
+            > כן = save
+            תגיד לי מה כרגע דלוק בבית = list on 21 things""")
+
+    def test_asking_for_a_timing(self):
+        self.check(homes.big(), """
+            תזמון שהאור במרתף ידלק כל יום בשמונה בערב = yes: on cellar_lamp @ 20:00 daily
+            תקבע תזמון לדוד כל יום בשש בבוקר לשעה = yes: on heater @ 06:00 60min daily
+            תיצור תזמון חדש שהמזגן במרתף ידלק ב-19:00 על 24 = yes: on cellar_ac 24 @ 19:00
+            תעשה תזמון שהתריס ייסגר בשקיעה = yes: close shade @ sunset
+            תעשה תזמון שהדוד ייכבה כל יום בשש בבוקר = yes: off heater @ 06:00 daily
+            תעשה תזמון להדליק את האור במרתף בשקיעה = yes: on cellar_lamp @ sunset
+            אני רוצה תזמון שהאור במרתף ידלק בשקיעה = yes: on cellar_lamp @ sunset
+            תעשה תזמון שבכל יום בשבע בערב האור בגינה נדלק ובעשר נכבה = yes: on garden_lamp @ 19:00 -22:00 daily
+            תעשה תזמון שהאור בגינה ידלק בשבע בערב ובעשר יכבה = yes: on garden_lamp @ 19:00 -22:00
+            תדליק את האור בגינה בשבע בערב ואחרי שעה תכבה אותו = yes: on garden_lamp @ 19:00 60min
+            תעשה תזמון שהאורות במרתף ובגינה ידלקו בשקיעה ויכבו בחצות = yes: on cellar_lamp,garden_lamp @ sunset -00:00
+            תעשה תזמון שהאור במרתף ידלק = hour: on cellar_lamp @
+            > בשקיעה = yes: on cellar_lamp @ sunset
+            תעשה לי תזמון לאור במרתף = ask verb
+            > תדליק = hour: on cellar_lamp @
+            > בשמונה בערב = yes: on cellar_lamp @ 20:00
+            תעשה לי תזמון = say which_timing
+            תעשה תזמון שהאור במרתף לא ידלק בשבת = say not
+            תבטל את התזמון של האור במרתף = HA
+            תשים טיימר לעשר דקות = HA
+            האור במרתף נדלק ב-19:00 = HA""")
+
+    def test_and_off_but_not_when(self):
+        self.check(homes.big(), """
+            תדליק את האור במרתף בשקיעה עד = end: on cellar_lamp @ sunset -?
+            > בחצות = yes: on cellar_lamp @ sunset -00:00
+            תעשה תזמון שהאור במרתף ידלק בשקיעה ויכבה = end: on cellar_lamp @ sunset -?
+            > אחרי שעה = yes: on cellar_lamp @ sunset 60min
+            תעשה תזמון שהאור במרתף ידלק בשקיעה ויכבה = end: on cellar_lamp @ sunset -?
+            > תכבה בעשר = yes: on cellar_lamp @ sunset -22:00
+            תעשה תזמון שהאור במרתף ידלק בשקיעה ויכבה = end: on cellar_lamp @ sunset -?
+            > בערב = end: on cellar_lamp @ sunset -?
+            > בעשר = yes: on cellar_lamp @ sunset -22:00
+            תעשה תזמון שהאור במרתף ידלק בשקיעה ויכבה = end: on cellar_lamp @ sunset -?
+            > מחר = end: on cellar_lamp @ sunset -? +1d
+            > לשעתיים = yes: on cellar_lamp @ sunset 120min +1d
+            תעשה תזמון שהאור במרתף ידלק ויכבה = hour: on cellar_lamp @ -?
+            > בשמונה בערב = end: on cellar_lamp @ 20:00 -?
+            > בעשר = yes: on cellar_lamp @ 20:00 -22:00
+            תעשה תזמון שהאור במרתף ידלק בשקיעה ויכבה = end: on cellar_lamp @ sunset -?
+            > לא = say dropped""")
+
+    def test_several_devices(self):
+        """All are switched the same, so a boiler, which turns itself off, has a timing of its own. A reply can leave some out."""
+        self.check(homes.big(), """
+            תדליק את האור במרתף והמזגן במרתף ב-19:00 = yes: on cellar_ac,cellar_lamp @ 19:00
+            תדליק את הדוד והאור במרתף ב-19:00 = say one
+            תדליק את האור בספרייה ב-19:00 = yes: on library_lamp,shade_spot @ 19:00
+            > לא, רק המנורה = yes: on library_lamp @ 19:00
+            > מחר = yes: on library_lamp @ 19:00 +1d
+            תדליק את כל האורות בשקיעה = yes: on 11 things @ sunset
+            > רק במרתף = yes: on cellar_lamp @ sunset
+            תדליק את כל האורות בשקיעה = yes: on 11 things @ sunset
+            > תכבה את הדוד = off heater
+            תדליק את כל האורות בשקיעה = yes: on 11 things @ sunset
+            > קבוצה = HA
+            תדליק את כל האורות בשקיעה = yes: on 11 things @ sunset
+            > לא = say dropped""")
+
+
 class English(V.Sentences):
     def test_timings(self):
         self.check(homes.big("en"), """
@@ -244,7 +324,7 @@ class English(V.Sentences):
             turn off the cellar AC tonight at 11 = yes: off cellar_ac @ 23:00 +0d
             turn on the cellar light tonight = hour: on cellar_lamp @ +0d night
             > at 9 = yes: on cellar_lamp @ 21:00 +0d
-            turn off everything at 11 pm = say one_device
+            turn off everything at 11 pm = yes: off 20 things @ 23:00
             turn on the boiler at 6 o'clock = part: on heater @ 06:00?
             turn on the boiler once at 18:00 = yes: on heater @ 18:00
             don't turn on the boiler tomorrow at 6 pm = say not
@@ -257,6 +337,20 @@ class English(V.Sentences):
             when does the boiler turn on tomorrow = say not_understood [tomorrow]
             turn on the cellar light at 8 pm until 11 = yes: on cellar_lamp @ 20:00 -23:00
             turn on the cellar light until 11 pm = say until""")
+
+    def test_asking_for_a_timing(self):
+        self.check(homes.big("en"), """
+            make a timing that the cellar light will turn on at sunset and turn off at midnight = yes: on cellar_lamp @ sunset -00:00
+            make a schedule to turn on the cellar light at sunset = yes: on cellar_lamp @ sunset
+            create a schedule for all lights to turn on at sunset every day = yes: on 11 things @ sunset daily
+            > just the garden = yes: on garden_lamp @ sunset daily
+            turn on the lights in the library at sunset = yes: on library_lamp,shade_spot @ sunset
+            > only the spot = yes: on shade_spot @ sunset
+            turn on the cellar light at sunset and turn it off = end: on cellar_lamp @ sunset -?
+            > at 11 pm = yes: on cellar_lamp @ sunset -23:00
+            make a timing = say which_timing
+            set a timer for ten minutes = HA
+            tell me what is on = list on 21 things""")
 
     def test_by_the_sun(self):
         self.check(homes.big("en"), """

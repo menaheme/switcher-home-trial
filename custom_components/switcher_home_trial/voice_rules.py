@@ -70,7 +70,7 @@ class Look:
 
 @dataclass(frozen=True)
 class Kept:
-    needs: str                 # "which", "room", "what", "verb" or "degrees"; of a timing also "one", "hour", "part", "often" or "yes"
+    needs: str                 # "which", "room", "what", "verb" or "degrees"; of a timing also "hour", "part", "end", "often" or "yes"
     verb: str | None
     families: frozenset = frozenset()
     rooms: frozenset = frozenset()
@@ -93,6 +93,8 @@ class Say:
     why: str
     words: str = ""
     family: str | None = None  # that isn't in the room that `words` has
+    where: tuple = ()          # the rooms that do have such devices,
+    roomless: int = 0          # and how many are in no room
     others: bool = False       # Home Assistant's own assistant is asked first: it may know one that isn't a Switcher
 
 
@@ -170,8 +172,8 @@ PREPOSITIONS_OF_A_WAIT = _set("עוד בעוד אחרי תוך in after within")
 
 NO = _set("לא ביטול בטל תבטל עזוב עזבי תעזוב כלום no cancel nothing never stop")
 FILLERS = _set("את של נא בבקשה לי לנו תודה רגע עכשיו כרגע אפשר יכול יכולה תוכל תוכלי אתה אני רוצה צריך צריכה היי הי שלום עם על גם אז טוב אוקי אוקיי "
-               "ה ו ב ל מ ש מצב כבר בחדרים "
-               "the my please can could would you i want need to in of for with and hey hi hello now just thanks is it me us mode so")
+               "ה ו ב ל מ ש מצב כבר בחדרים תגיד תגידי תראה תראי תספר תספרי נגיד "
+               "the my please can could would you i want need to in of for with and hey hi hello now just thanks is it me us mode so tell show say")
 IN_A_NAME = _set("של עם את the my of with and in")   # said or not, it is the same name
 
 WHAT = _set("מה איזה איזו אילו what whats which")
@@ -519,6 +521,13 @@ def command(words, home, on=False):
     return _command(s, s.verbs(), on=on)
 
 
+def unknown(words, home):
+    """The words of a command that nothing explains"""
+    s = _sentence(words, home)
+    s.verbs()
+    return " ".join(words[n] for n in s.rest())
+
+
 def _sentence(words, home):
     return Sentence(words, home, about_rooms=any(VERBS.get(w) in (COOL, HEAT) for w in words))
 
@@ -669,7 +678,9 @@ def _of_family(s, verb, family, rest, asking):
     found = s.in_rooms([t for t in all_of_it if not t.is_group])
     if not found and s.rooms:
         rooms = [names[0] for room, names in s.home.rooms.items() if room in s.rooms]
-        return Say("none_there", ", ".join(rooms), family, others=family not in GUARDED)
+        areas = [t.area for t in all_of_it if not t.is_group]
+        return Say("none_there", ", ".join(rooms), family, tuple(names[0] for room, names in s.home.rooms.items() if room in areas),
+                   sum(area not in s.home.rooms for area in areas), others=family not in GUARDED)
     if not found:
         return Say("not_there") if family in GUARDED else None
     if len(found) == 1 or asking or s.every or (s.rooms and (s.many or s.together)):

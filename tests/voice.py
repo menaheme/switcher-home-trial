@@ -61,7 +61,7 @@ def at_shown(at):
 
 def when_shown(when):
     days = "daily" if when.days == set(TIMING.WEEK) else ",".join(d for d in (*TIMING.WEEK, *TIMING.KINDS) if d in when.days)
-    said = [at_shown(when.at) if when.at else "", f"-{at_shown(when.until)}" if when.until else "", f"{when.minutes}min" if when.minutes else "",
+    said = [at_shown(when.at) if when.at else "", f"-{at_shown(when.until)}" if when.until else "-?" if when.open_end else "", f"{when.minutes}min" if when.minutes else "",
             days, when.often if days and when.often != TIMING.EVERY else "", f"+{when.offset}d" if when.offset is not None else "",
             "next" if when.after_today else "", "not_holy" if when.not_holy else "", when.part or ""]
     return " ".join(w for w in said if w)

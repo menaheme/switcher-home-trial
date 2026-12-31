@@ -40,7 +40,7 @@ def schedule(text, now=THURSDAY, **more):
     do, made = planned(text, now, **more)
     if isinstance(made, str):
         raise AssertionError(f"{text}: {made}")
-    return P.schedule(made, do.things[0].entity or do.things[0].id, "A name", do.settings, "sensor.day_type", local(now), sun)
+    return P.schedule(made, [t.entity or t.id for t in do.things], "A name", do.settings, "sensor.day_type", local(now), sun)
 
 
 def line(text, now=THURSDAY, **more):
@@ -186,6 +186,14 @@ class AsTheTimingsPage(unittest.TestCase):
         """The day entities change at midnight"""
         self.assertEqual(schedule("turn off the cellar light every Shabbat at 00:00")["timeslots"][0]["start"], "00:00:10")
         self.assertEqual(schedule("turn off the cellar light every day at midnight")["timeslots"][0]["start"], "00:00:00")
+
+    def test_several_devices(self):
+        """An action for each, at every time"""
+        lights = ("light.cellar_lamp", "light.garden_lamp")
+        for text, want in (("turn on the lights in the cellar and the garden from 19:00 to 20:00", [(f"light.turn_{do}", light) for do in ("on", "off") for light in lights]),
+                           ("turn off the cellar light and the cellar AC at 19:00", [("light.turn_off", "light.cellar_lamp"), ("switch.turn_off", "switch.cellar_ac")])):
+            with self.subTest(text):
+                self.assertEqual([(a["service"], a["entity_id"]) for t in schedule(text)["timeslots"] for a in sorted(t["actions"], key=lambda a: a["entity_id"])], want)
 
     def test_an_ac(self):
         """Always with the product's own switch, or its action when there are settings"""

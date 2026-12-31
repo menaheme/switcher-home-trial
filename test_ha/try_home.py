@@ -953,7 +953,7 @@ async def schedules(ha, acs):
     got = acs.received()[codes:]
     check("the AC turned on with the schedule's settings", ([remote for remote, _ in got], any(re.sub("^on_", "", key) == "ah22_f1" for _, keys in got for key in keys)), (["ELEC7001"], True))
     await acs.codes("and off", "switch.turn_off", acs.switch["ELEC7001"], {"ELEC7001": "off"})
-    await spoken_timings(ha, lights[0], zone, ids["day_type"])
+    await spoken_timings(ha, lights[:2], zone, ids["day_type"])
     for s in await ha.ws(type="scheduler"):
         if s.get("schedule_id") != old["schedule_id"]:
             await ha.http("/api/scheduler/remove", {"schedule_id": s["schedule_id"]})
@@ -962,9 +962,9 @@ async def schedules(ha, acs):
     return old["schedule_id"]
 
 
-async def spoken_timings(ha, light, zone, day_type):
+async def spoken_timings(ha, lights, zone, day_type):
     """Saved only after a yes, and then run by the Scheduler. What sentences mean is tested without Home Assistant (test_voice_timing.py, test_voice_plan.py)."""
-    name = (await ha.state(light))["attributes"]["friendly_name"]
+    name, other = [(await ha.state(light))["attributes"]["friendly_name"] for light in lights]
 
     async def listed():
         return {s["schedule_id"]: s for s in await ha.ws(type="scheduler") if s.get("schedule_id")}
@@ -996,6 +996,17 @@ async def spoken_timings(ha, light, zone, day_type):
 
     made, _ = await asked("half an hour before sunset on Shabbat eves", f"תדליק את {name} כל ערב שבת חצי שעה לפני השקיעה", "כן")
     check("the one for Shabbat eves is saved", [slots(s) for s in made], [[("sunset-00:30:00", ["light.turn_on"], [(day_type, "shabbat_eve")])]])
+
+    said, question, talk = await say(ha, f"תעשה לי תזמון ש{name} ו{other} ידלקו כל יום בשקיעה ויכבו")
+    check("said: a timing for two lights: it asks what is missing", (question, "ומתי לכבות?" in (said or "") or said), (True, True))
+    before = await listed()
+    said, _, _ = await say(ha, "בחצות", talk)
+    check("said: a timing for two lights: both are read back", [n in (said or "") or said for n in (name, other)], [True, True])
+    await say(ha, "כן", talk)
+    await asyncio.sleep(2)
+    made = [s for i, s in (await listed()).items() if i not in before]
+    check("it is saved as one, for both", [sorted((t["start"], a["service"], a["entity_id"]) for t in s["timeslots"] for a in t["actions"]) for s in made],
+          [sorted((start, f"light.turn_{do}", light) for start, do in (("00:00:00", "off"), ("sunset+00:00:00", "on")) for light in lights)])
 
     reader, before = await someone(ha, "timing reader", "system-read-only"), await listed()
     said, question, _ = await say(reader, f"תדליק את {name} כל יום בשקיעה")

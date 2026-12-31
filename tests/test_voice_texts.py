@@ -41,11 +41,13 @@ class Asking(unittest.TestCase):
         self.assertEqual(T.ask(True, "which", "on", [("light", "חלון"), ("light", "קיר")]), "איזה אור? חלון או קיר?")
         self.assertEqual(T.ask(False, "which", "on", [("light", "A"), ("ac", "B"), ("ac", "C")]), "Which one? A, B or C?")
         self.assertEqual(T.ask(True, "which", "on", [("light", str(n)) for n in range(9)]), "איזה אור?")
-        self.assertEqual(T.ask(True, "one", "on", [("light", "חלון"), ("light", "קיר")]), "תזמון הוא של מכשיר אחד או של קבוצה אחת. איזה אור? חלון או קיר?")
-        self.assertEqual(T.ask(False, "one", "on", [("light", "A"), ("light", "B")]), "A timing is for one device or one group. Which light? A or B?")
 
     def test_none_in_that_room(self):
         self.assertEqual([T.refuse(h, "none_there", "Study", "light") for h in (True, False)], ['לא מצאתי אור ב"Study".', 'I found no light in "Study".'])
+        self.assertEqual([T.refuse(h, "none_there", "Study", "light", ["Hall", "Attic"], 8) for h in (True, False)],
+                         ['לא מצאתי אור ב"Study". יש אורות ב: Hall, Attic. בלי חדר: 8 אורות. חדר בוחרים בדף ההגדרה.',
+                          'I found no light in "Study". There are lights in: Hall, Attic. Without a room: 8 lights. The setup page puts them in rooms.'])
+        self.assertEqual(T.refuse(False, "none_there", "Study", "light", [str(n) for n in range(20)]), 'I found no light in "Study".')
 
     def test_the_rest(self):
         self.assertEqual(T.ask(True, "verb", None, [LAMP]), "מה לעשות? להדליק או לכבות: מנורה?")
@@ -86,8 +88,29 @@ class Timings(unittest.TestCase):
             with self.subTest(english):
                 self.assertEqual([T.read_back(h, "מנורה", made, settings, THURSDAY) for h in (True, False)], [hebrew, english])
 
+    def test_by_sunset_on_shabbat(self):
+        """It may be Friday evening that was meant"""
+        note = ("זה בשבת עצמה, לא בערב שבת.", "That is on Saturday itself, not on Shabbat eve.")
+        for made, noted in ((timing(("sunset", -60), 1439, ["shabbat"]), True), (timing(("sunset", 0), None, ["sat"]), True), (timing(1200, None, ["shabbat"]), False),
+                            (timing(("sunset", -60), None, ["shabbat_eve"]), False), (timing(("sunset", -60), None, WEEK), False)):
+            with self.subTest(made):
+                self.assertEqual([text in T.read_back(h, "A", made, {}, THURSDAY) for h, text in zip((True, False), note)], [noted, noted])
+
+    def test_some_that_cannot_be_in_it(self):
+        for hebrew in (True, False):
+            said = T.read_back(hebrew, "A, B", timing(1080, once=THURSDAY), {}, THURSDAY, [("C", "not_set_up")])
+            self.assertIn("C: ", said)
+            self.assertTrue(said.endswith(("לשמור?", "Save it?")))
+
+    def test_many_devices_are_counted(self):
+        lamps = [("light", f"Lamp {n}") for n in range(9)]
+        self.assertEqual([T.listed(h, [*lamps, ("ac", "AC")]) for h in (True, False)], ["9 אורות, מזגן אחד", "9 lights, 1 AC"])
+        self.assertEqual([T.listed(False, lamps[:3], longest) for longest in (None, 40, 10)], ["Lamp 0, Lamp 1, Lamp 2", "Lamp 0, Lamp 1, Lamp 2", "3 lights"])
+        self.assertEqual(T.listed(False, lamps[:1], 3), "Lamp 0")
+
     def test_what_is_missing(self):
         for needs, minutes, hebrew, english in (("hour", 0, "באיזו שעה?", "At what time?"), ("often", 0, "רק פעם אחת, או כל שבוע?", "Just once, or every week?"),
+                                                ("end", 0, 'ומתי לכבות? אפשר גם "אחרי שעה".', 'And when should it turn off? It can also be "after an hour".'),
                                                 ("half", 420, "בבוקר או בערב? 07:00 או 19:00?", "In the morning or in the evening? 07:00 or 19:00?"),
                                                 ("half", 135, "בלילה או בצהריים? 02:15 או 14:15?", "At night or in the afternoon? 02:15 or 14:15?"),
                                                 ("half", 720, "בצהריים או בחצות? 12:00 או 00:00?", "At noon or at midnight? 12:00 or 00:00?")):

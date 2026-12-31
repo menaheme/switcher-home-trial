@@ -3,8 +3,8 @@
 understand() is what conversation.py asks. It takes the words about time out of the sentence, voice_rules.py says what the rest asks,
 and together they are a timing. A sentence that says nothing about time is only voice_rules.py's, and is done now. The answers are
 those of voice_rules.py, and
-    Ask    with `needs` "one" (which of a room's), "hour", "part" (6:00 or 18:00), "often" (once or every week) or "yes" (all is
-           known: read it back)
+    Ask    with `needs` "hour", "part" (6:00 or 18:00), "end" (until when, of a sentence that broke off there), "often" (once or
+           every week) or "yes" (all is known: read it back)
     Save   the reply was yes
 
 A timing is saved only after a yes. A word about time that isn't understood stays in the sentence, and voice_rules.py stops there.
@@ -16,8 +16,8 @@ from dataclasses import dataclass, replace
 
 from . import voice_rules
 from .voice_rules import (
-    AC, BOTH, COOL, DEGREES, FILLERS, FIRST_LETTERS, HALF, HEAT, HOUR, HOURS, MINUTES, MOST_CHOICES, NO, OFF, ON, QUARTER, STOP, TEENS, TEN, TENS, TWO_HOURS,
-    UNITS, VERBS, Ask, Do, Kept, Say, Sentence, _dict, _set, split)
+    AC, BECOMES, BOILER, BOTH, CLOSE, COOL, DEGREES, FILLERS, FIRST_LETTERS, HALF, HEAT, HOUR, HOURS, IS, MINUTES, NO, OFF, ON, OPEN, QUARTER, QUESTION, STOP,
+    TEENS, TEN, TENS, TURN, TWO_HOURS, UNITS, VERBS, Ask, Do, Kept, Say, Sentence, _dict, _set, split)
 
 CLOCK, SUNSET, SUNRISE, WAIT = "clock", "sunset", "sunrise", "wait"
 DAY = 1440
@@ -48,6 +48,7 @@ class When:
     part: str | None = None           # of the day, said without an hour
     tonight: bool = False
     wrong: str | None = None          # why it can't be a timing
+    open_end: bool = False            # "and turn it off", and nothing after it
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,14 @@ TWELVE = _set("חצות midnight")
 SMALL = _dict(m5="חמישה five", m10="עשרה ten", m15="רבע quarter", m20="עשרים twenty", m25="twentyfive")
 OCLOCK = _set("oclock")
 THEM = _set("אותו אותה אותם אותן it them that then אז")
+ONLY = _set("רק לא only just no")
+CUT = _set("בשעה עד אחרי at until till after")      # the last word of a sentence that broke off
+# "Make a timing that the light will turn on at six" is "turn on the light at six"
+MAKE = _set("תעשה תעשי עשה עשי לעשות תקבע תקבעי קבע קבעי לקבוע תיצור תיצרי צור ליצור תכין תכיני להכין תוסיף תוסיפי הוסף להוסיף תגדיר תגדירי הגדר להגדיר make set create add")
+TIMING = _set("תזמון תזמן תתזמן תתזמני לתזמן timing schedule")
+TO_BE = _set("יהיה תהיה יהיו חדש that will should be new")
+WISHED = {**IS, **BECOMES, **_dict(on="להידלק", off="להיכבות להכבות")}
+PLAINLY = {ON: "תדליק", OFF: "תכבה", OPEN: "תפתח", CLOSE: "תסגור"}
 OFTEN = [(ONCE, text.split()) for text in ("פעם אחת", "חד פעמי", "חד פעמית", "one time", "once")] + [
     (EVERY, text.split()) for text in ("פעם בשבוע", "כל שבוע", "once week", "every week", "each week", "weekly")]
 OFTEN_IN_A_REPLY = [(ONCE, text.split()) for text in ("הפעם", "השבוע", "this time", "this week")] + [
@@ -316,6 +325,8 @@ class _Times:
             kind = "until"
         elif kind != "until":
             kind = "from" if kind == "from" else "at"
+        if kind == "until" and at.base == WAIT:
+            return False                            # "an hour from now" isn't an end
         if any((c[3] == "until") == (kind == "until") for c in self.clocks):
             return False
         self.clocks.append([start, end, at, kind, said_part])
@@ -478,7 +489,7 @@ class _Times:
                 self.unclear = str(minutes // 60)   # degrees, or an hour?
                 continue
             if kind is None or kind == "and" and not (self.clocks and self.clocks[-1][3] == "from"):
-                if not clear and self.needs not in ("hour", "part", "yes"):
+                if not clear and self.needs not in ("hour", "part", "end", "yes"):
                     continue
                 kind, first = "at", first if hour_said else n
             if kind == "to" and clear and not (self.clocks and self.clocks[-1][3] == "from"):
@@ -605,16 +616,65 @@ def _in_part(at, part):
 
 def _times(words, home, needs=None):
     """With "and turn it off at 8" as the end of the timing, when that part says nothing else"""
+    if needs == "end":
+        found = _Times(words, home, needs, 0)
+        found.taken |= {n for n, w in enumerate(words) if w in THEM | TURN or WISHED.get(_bare_verb(w)) == OFF or VERBS.get(_bare_verb(w)) == OFF}
+        return found
     if off := _second_off(words):
         found = _Times(words, home, needs, off)
-        if any(c[3] == "until" for c in found.clocks) or found.minutes is not None:
+        ended = found.when.until is not None or found.minutes is not None
+        if ended or not found.taken & set(range(off, len(words))):
             said = {form for w in words[:off] for form in voice_rules._forms(w)}
             left = [n for n in range(off, len(words)) if n not in found.taken]
-            if all(words[n] in FILLERS | THEM | voice_rules.TURN | {"off", "ו"} or VERBS.get(words[n].removeprefix("ו")) == OFF
-                   or said & voice_rules._forms(words[n]) for n in left):
+            if all(words[n] in FILLERS | THEM | TURN | {"off", "ו"} or VERBS.get(words[n].removeprefix("ו")) == OFF
+                   or not ended and words[n] in CUT or said & voice_rules._forms(words[n]) for n in left):
                 found.taken.update(left)
+                found.when = replace(found.when, open_end=not ended)
                 return found
-    return _Times(words, home, needs)
+    found = _Times(words, home, needs)
+    last = next((n for n in range(len(words) - 1, -1, -1) if words[n] not in FILLERS), 0)
+    if found.when.at and not found.when.until and found.minutes is None and words[last].removeprefix("ו") in UNTIL and last not in found.taken:
+        found.taken.add(last)
+        found.when = replace(found.when, open_end=True)
+    return found
+
+
+def _bare_verb(word):
+    """Without the letters of "and" and "that" before it"""
+    while word[0] in "וש" and len(word) > 2 and word not in WISHED and word not in VERBS:
+        word = word[1:]
+    return word
+
+
+def _plainly(words, home):
+    """(the words with "will turn on" as "turn on", whether a timing was asked for in so many words)"""
+    names = Sentence(words, home).in_names
+    at = next((n for n, w in enumerate(words) if w in TIMING and n not in names), None)
+    before = set(words[:at]) if at is not None else set()
+    asked = at is not None and before <= FILLERS | MAKE and (bool(before & MAKE) or not set(words) & QUESTION)
+    if not asked and set(words) & QUESTION:
+        return words, False
+    said, on, since = [], False, None
+    for n, word in enumerate(words):
+        if n in names:
+            said.append(word)
+            continue
+        if asked and (word in TO_BE or n <= at and word in MAKE | TIMING):
+            continue
+        word = word[1:] if asked and word in ("שכל", "שבכל") else word
+        bare = _bare_verb(word)
+        verb = WISHED.get(bare) if word not in ("on", "off", "open", "close") else None
+        # Without "a timing", only what will be: "the light turned on" asks for nothing
+        if verb and (asked or bare not in VERBS and bare in BECOMES and (verb == OFF if on else bare[0] in "ית")):
+            word = ("ו" if word[0] == "ו" else "") + PLAINLY[verb]
+        does = VERBS.get(_bare_verb(word)) if word != "off" else None
+        if does == OFF and on and since is not None and word[0] != "ו":     # "... and at ten turn it off"
+            said[since:] = ["ותכבה", said[since][1:], *said[since + 1:]]
+            continue
+        on = on or word == "on" or does == ON
+        since = len(said) if on and word.startswith(("וב", "ואחרי")) and does is None else since
+        said.append(word)
+    return said, asked
 
 
 def _second_off(words):
@@ -649,11 +709,18 @@ def _understand(words, home, kept):
 
 
 def _new(words, home):
-    if voice_rules.is_question(words, home):
+    plain, asked = _plainly(words, home)
+    if not asked and voice_rules.is_question(words, home):
         return voice_rules.question(words, home)
-    times = _times(words, home)
+    times = _times(plain, home)
     how_long = times.when.until is not None or times.when.minutes is not None
-    found = _timed(voice_rules.command(times.rest(), home, on=how_long), times.when, home) if times.timing else voice_rules.command(words, home)
+    if times.timing or asked:
+        found = _timed(voice_rules.command(times.rest(), home, on=how_long), times.when, home)
+    else:
+        found = voice_rules.command(words, home)
+    if found is None and asked:                     # Home Assistant's own assistant makes no timings
+        unknown = voice_rules.unknown(times.rest(), home)
+        return Say("not_understood", unknown) if unknown else Say("which_timing")
     return Say("unclear", times.unclear) if times.unclear and found == Say("later") else found
 
 
@@ -667,37 +734,51 @@ def _replied(words, home, kept):
             found, when = voice_rules.reply(words, home, kept), kept.when
         else:
             found, when = voice_rules.reply(times.rest(), home, kept), _merged(kept.when, times.when, kept.needs) if kept.when else times.when
-        return _timed(found, when, home, asked=kept.needs == "one") if when else found
+        return _timed(found, when, home) if when else found
     if kept.needs == "yes":
         if any(w in YES for w in words) and all(w in YES or w in FILLERS for w in words):
             return Save(kept)
         words = words[next((n for n, w in enumerate(words) if w not in NO), 0):] if words[1:2] and words[1] not in KIND else words
     times = _times(words, home, kept.needs)
     if not times.is_all() or not (times.timing or times.minutes is not None):
-        return None
+        return _fewer(words, home, kept)
     return _next(kept.do, _merged(kept.when, times.when, kept.needs))
+
+
+def _fewer(words, home, kept):
+    """ "Only the spotlight", of a timing for several. None when it isn't that."""
+    if len(kept.do.things) < 2:
+        return None
+    asked = Kept("which", kept.verb, among=tuple(t.id for t in kept.do.things))
+    found = voice_rules.reply([w for w in words if w not in ONLY], home, asked)
+    return _next(replace(kept.do, things=_grouped(found.things, home)), kept.when) if isinstance(found, Do) else None
 
 
 def _merged(old, new, needs):
     """What was said before, with what the reply adds or changes"""
-    at, part = new.at or old.at, new.part or (old.part if new.at else None)
+    at, part, until = new.at or old.at, new.part or (old.part if new.at else None), new.until
+    if until and not until.sure and new.part and not new.at:
+        until = _in_part(until, new.part)           # "in the evening, at eight"
     if needs == "part" and new.at and new.at.minutes in (0, 720) and new.at.sure and old.at.minutes % 720 < 60:
         at = At(CLOCK, old.at.minutes % 720 + new.at.minutes)       # noon or midnight, of "half past twelve"
     elif at and part and not at.sure:
         at, part = _in_part(at, part), None
-    merged = replace(old, at=at, part=part if at is None else None, until=new.until or (None if new.minutes else old.until),
-                     minutes=new.minutes or (None if new.until else old.minutes), tonight=old.tonight or new.tonight, wrong=new.wrong or old.wrong)
+    merged = replace(old, at=at, part=part if at is None else None, until=until or (None if new.minutes else old.until),
+                     minutes=new.minutes or (None if until else old.minutes), tonight=old.tonight or new.tonight, wrong=new.wrong or old.wrong)
+    merged = replace(merged, open_end=(old.open_end or new.open_end) and merged.until is None and merged.minutes is None)
     if new.days or new.offset is not None:
         merged = replace(merged, days=new.days, often=new.often, offset=new.offset, after_today=new.after_today, not_holy=new.not_holy)
     elif new.often:
         merged = replace(merged, often=new.often)
     if merged.at and merged.at.base == WAIT and (merged.days or merged.offset is not None):
         merged = replace(merged, days=frozenset(), offset=None, often=None) if new.at else replace(merged, wrong="later")
+    if merged.at and merged.at.base == WAIT and merged.until and not merged.until.sure:
+        merged = replace(merged, wrong="later")
     return merged
 
 
-def _timed(found, when, home, asked=False):
-    """What the rest of the sentence asks, at that time. `asked`: which one was asked already"""
+def _timed(found, when, home):
+    """What the rest of the sentence asks, at that time"""
     if isinstance(found, Ask):
         return replace(found, kept=replace(found.kept, when=when))
     if not isinstance(found, Do):
@@ -706,29 +787,17 @@ def _timed(found, when, home, asked=False):
         return Say("later")
     if found.verb == STOP:
         return Say("not_so")
-    if thing := _one(found.things, home):
-        return _next(replace(found, things=(thing,)), when)
-    if asked or not (choices := _choices(found.things, home)):
-        return Say("one_device")
-    return Ask(Kept("one", found.verb, among=tuple(t.id for t in choices), settings=found.settings, when=when), choices)
+    kinds = {t.family for t in found.things}
+    if found.verb == ON and BOILER in kinds and len(kinds) > 1:
+        return Say("one")                           # only the boiler turns itself off
+    return _next(replace(found, things=_grouped(found.things, home)), when)
 
 
-def _one(things, home):
-    """A timing is of one device or of one group, as on the timings page"""
-    if len(things) == 1:
-        return things[0]
-    ids = {t.id for t in things}
-    return next((t for t in home.things if t.is_group and set(t.members) == ids), None)
-
-
-def _choices(things, home):
-    """Those of one kind in one room, with the groups there; none when it is about more than that, or there are too many"""
-    if len({(t.family, t.area) for t in things}) > 1 or things[0].area is None:
-        return ()
-    ids = {t.id for t in things}
-    found = tuple(t for t in home.things if t.id in ids or t.is_group and t.family == things[0].family and (
-        t.area == things[0].area or t.members and set(t.members) <= ids))
-    return found if len(found) <= MOST_CHOICES else ()
+def _grouped(things, home):
+    """The group that is just these, or else those of them that aren't in a group that is here too"""
+    ids, inside = {t.id for t in things}, {m for t in things for m in t.members}
+    group = next((t for t in home.things if t.is_group and set(t.members) == ids), None) if len(things) > 1 else None
+    return (group,) if group else tuple(t for t in things if t.id not in inside)
 
 
 def _next(do, when):
@@ -736,7 +805,7 @@ def _next(do, when):
     when = _settled(when)
     if when.wrong:
         return Say(when.wrong)
-    if (when.until or when.minutes is not None) and do.verb != ON:
+    if (when.until or when.minutes is not None or when.open_end) and do.verb != ON:
         return Say("only_on")
     if when.minutes == 0:
         return Say("later")
@@ -750,6 +819,8 @@ def _next(do, when):
         needs = "part"
     elif when.tonight and when.at.base == CLOCK and when.at.minutes < 360 and (when.offset or when.days and when.days != set(WEEK)):
         return Say("night")                         # "on Friday at one at night": Friday or Saturday?
+    elif when.open_end:
+        needs = "end"
     else:
         needs = "often" if when.days and not when.often else "yes"
     return Ask(Kept(needs, do.verb, do=do, when=when), do.things)

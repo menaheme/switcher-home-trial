@@ -125,11 +125,12 @@ class Model(browser.PageTest):
                      "turn on the cellar light every day at sunset for 2 hours", "turn on the cellar light every day at 10:01",
                      "turn off the cellar light every Shabbat at 00:00", "turn on the cellar light on Shabbat eve every week an hour before sunset",
                      "turn on the cellar light every day except on Shabbat and holidays at 07:00", "close the shutter every day at sunset",
-                     "set the cellar AC to heat 24 degrees every day at 19:00", "turn off the cellar AC every day at 23:00"):
+                     "set the cellar AC to heat 24 degrees every day at 19:00", "turn off the cellar AC every day at 23:00",
+                     "turn on all the lights every day from sunset to 23:00", "turn off everything every day at 23:00"):
             with self.subTest(text):
                 kept = voice.TIMING.understand(text, home).kept
                 made = voice.PLAN.plan(kept.do, kept.when, now, sun, 150)
-                spoken = voice.PLAN.schedule(made, kept.do.things[0].entity, "A", kept.do.settings, DAY, now, sun)
+                spoken = voice.PLAN.schedule(made, [t.entity for t in kept.do.things if t.entity], "A", kept.do.settings, DAY, now, sun)
                 again = self.ask("write", self.ask("read", spoken, IDS, "2027-03-06"), IDS, SUN)
                 as_sent = lambda t: (t["start"], t.get("stop"), t.get("conditions", []), t.get("condition_type"),   # noqa: E731
                                      [(a["service"], a["entity_id"], a.get("service_data", {})) for a in t["actions"]])
@@ -151,6 +152,7 @@ class Model(browser.PageTest):
     def test_read_and_written_the_same(self):
         """What the form shows of a schedule, saved without a change, is the same schedule."""
         ac = ("switcher_home_trial.turn_on_with", "switch.study_ac")
+        both = lambda start, does: {**slot(start), "actions": [act(does, f"light.{key}") for key in ("study_lamp", "other")]}   # noqa: E731
         holy = [when(DAY, "shabbat", "not"), when(DAY, "holiday", "not")]
         for name, s in (
             ("one time", schedule(slot("07:00:00"))),
@@ -162,6 +164,7 @@ class Model(browser.PageTest):
             ("midnight on Shabbat", schedule(slot("00:00:10", conditions=[when(DAY, "shabbat")], kind="or"))),
             ("an AC with settings", schedule(slot("07:00:00", *ac, mode="heat", temperature=22, fan="low"))),
             ("a shutter", schedule(slot("07:00:00", "cover.open_cover", "cover.shade"), slot("19:00:00", "cover.close_cover", "cover.shade"))),
+            ("two devices", schedule(both("07:00:00", "light.turn_on"), both("09:00:00", "light.turn_off"))),
         ):
             with self.subTest(name):
                 form = self.ask("read", s, IDS, "2027-03-06")
@@ -177,10 +180,13 @@ class Model(browser.PageTest):
 
     def test_what_the_form_cannot_show(self):
         dimmed = schedule(slot("07:00:00", brightness=100))
-        two = schedule(slot("07:00:00"))
+        settings = "switcher_home_trial.turn_on_with"
+        two, mixed, unlike = schedule(slot("07:00:00"), slot("09:00:00", "light.turn_off")), schedule(slot("07:00:00")), schedule(slot("07:00:00", settings, "switch.study_ac", mode="heat"))
         two["timeslots"][0]["actions"].append(act("light.turn_on", "light.other"))
+        mixed["timeslots"][0]["actions"].append(act("light.turn_off", "light.other"))
+        unlike["timeslots"][0]["actions"].append(act(settings, "switch.den_ac", mode="cool"))
         climate = schedule(slot("07:00:00", "climate.turn_on", "climate.study_ac"))
-        for name, s in (("brightness", dimmed), ("two devices", two), ("climate", climate), ("once", schedule(slot("07:00:00"), repeat_type="single")),
+        for name, s in (("brightness", dimmed), ("another device at one time", two), ("one on and one off", mixed), ("other settings", unlike), ("climate", climate), ("once", schedule(slot("07:00:00"), repeat_type="single")),
                         ("a last day", schedule(slot("07:00:00"), end_date="2027-05-01")), ("a condition", schedule(slot("07:00:00", conditions=[when("binary_sensor.rain")]))),
                         ("odd seconds", schedule(slot("07:00:30")))):
             with self.subTest(name):
@@ -426,6 +432,33 @@ class Page(browser.PageTest):
         self.assertEqual(self.at("save").count(), 0)
         self.at("cancel").click()
         self.assertEqual(self.js("tag => document.querySelector(tag).shadowRoot.activeElement?.dataset.id", PAGE), "edit-000001")
+
+    def test_one_with_several_devices(self):
+        """A spoken one: it is changed here for all of them"""
+        lights = ["light.cellar_lamp", "light.garden_lamp"]
+        both = lambda start, does: {**slot(start), "actions": [act(does, light) for light in lights]}   # noqa: E731
+        for language, rooms in (("he", ("מרתף", "גינה")), ("en", ("Cellar", "Garden"))):
+            with self.subTest(language):
+                self.show(homes.big(language), {"name": "Lights", "timeslots": [both("19:00:00", "light.turn_on"), both("23:00:00", "light.turn_off")]})
+                self.at("edit-000001").click()
+                self.assertEqual(self.at("device").count(), 0)
+                shown = self.row("devices").locator("p").inner_text().split(", ")
+                self.assertEqual([room in text for room, text in zip(rooms, shown, strict=True)], [True, True])
+                self.shot(f"timings-several-{language}")
+                self.at("time-1").fill("22:30")
+                now, = self.saved()
+                self.assertEqual([(t["start"], a["service"], a["entity_id"]) for t in now["timeslots"] for a in t["actions"]],
+                                 [("19:00:00", "light.turn_on", light) for light in lights] + [("22:30:00", "light.turn_off", light) for light in lights])
+
+    def test_several_acs_have_settings_that_all_can_do(self):
+        acs = ["switch.cellar_ac", "switch.library_ac"]
+        self.show(homes.big("en"), {"name": "ACs", "timeslots": [{**slot("19:00:00"), "actions": [act("switch.turn_on", ac) for ac in acs]}]})
+        self.at("edit-000001").click()
+        self.at("settings-0").select_option("other")
+        now, = self.saved()
+        actions = now["timeslots"][0]["actions"]
+        self.assertEqual([(a["service"], a["entity_id"]) for a in actions], [("switcher_home_trial.turn_on_with", ac) for ac in acs])
+        self.assertEqual(actions[0]["service_data"], actions[1]["service_data"])
 
     def once(self, day, *slots, **more):
         return {"name": f"Once {day}", "repeat_type": "single", "start_date": day, "end_date": day, "timeslots": list(slots), **more}

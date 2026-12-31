@@ -153,19 +153,20 @@ def needs_day_type(made):
     return made.not_holy or bool(made.days) and made.days[0] in KINDS
 
 
-def schedule(made, entity_id, name, settings, day_type, now, sun):
-    """`day_type`: the entity that says what kind of day it is"""
+def schedule(made, entity_ids, name, settings, day_type, now, sun):
+    """`day_type`: the entity that says what kind of day it is. Each device has an action of its own, so that one that isn't
+    connected doesn't hold up the others."""
     today = now.date()
     times = sorted(made.times, key=lambda t: _raw(t[1], today, now, sun) % DAY)
     conditions, how = _conditions(made, day_type)
     slots = []
     for first, at in times:
         start = _text(at)
-        action = {"service": _service(entity_id, made.verb if first else "off", settings if first else {}), "entity_id": entity_id,
-                  "service_data": dict(settings) if first and made.verb == ON else {}}
+        actions = [{"service": _service(entity_id, made.verb if first else "off", settings if first else {}), "entity_id": entity_id,
+                    "service_data": dict(settings) if first and made.verb == ON else {}} for entity_id in entity_ids]
         # The day entities change at midnight, so a time that asks them can't be then
         slots.append({"start": "00:00:10" if start == "00:00:00" and conditions else start, "stop": _stop(at, times, today, now, sun),
-                      "conditions": [dict(c) for c in conditions], "condition_type": how, "track_conditions": False, "actions": [action]})
+                      "conditions": [dict(c) for c in conditions], "condition_type": how, "track_conditions": False, "actions": actions})
     all_days = made.once or made.days[0] in KINDS or len(made.days) == 7
     return {"name": name, "weekdays": ["daily"] if all_days else list(made.days), "timeslots": slots, "repeat_type": "single" if made.once else "repeat",
             "start_date": (made.once or made.start) and (made.once or made.start).isoformat(), "end_date": made.once and made.once.isoformat()}

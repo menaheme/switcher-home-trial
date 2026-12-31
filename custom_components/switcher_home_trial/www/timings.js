@@ -16,7 +16,7 @@ const TEXT = withLive({
     title: "תזמונים", tabs: { week: "כל השבוע", shabbat: "שבת", holiday: "חגים" }, todayIs: "היום הוא", byCalendar: (kind) => `לפי היומן: ${kind}`,
     add: "+ הוספת תזמון", none: "אין כאן תזמונים", alsoWeekly: "תזמון שבועי שפועל גם ביום הזה", onOff: (name) => `התזמון ${name}`, hours: "24 שעות",
     does: (on, cover) => (cover ? (on ? "פתיחה" : "סגירה") : on ? "הדלקה" : "כיבוי"), startsOn: (day) => `מתחיל: ${day}`,
-    newOne: "תזמון חדש", edit: "עריכת תזמון", device: "מכשיר", pickDevice: "בחירת מכשיר", name: "שם", days: "מתי",
+    newOne: "תזמון חדש", edit: "עריכת תזמון", device: "מכשיר", devices: "מכשירים", pickDevice: "בחירת מכשיר", name: "שם", days: "מתי",
     byWeek: "לפי ימי השבוע", byKind: "שבתות וחגים", skipHoly: "לא בשבת ובחג", times: "שעות", action: "פעולה", base: "לפי", fixed: "שעה קבועה", time: "שעה",
     minutes: "דקות", side: "לפני או אחרי", before: "לפני", after: "אחרי", settings: "הגדרות המזגן", own: (what) => `כרגיל${what ? ` (${what})` : ""}`, other: "אחרות",
     mode: "מצב", temperature: "טמפרטורה", fanSpeed: "מאוורר", asEach: "כרגיל", removeTime: "הסרת השעה", addTime: "+ הוספת שעה", save: "שמירה", cancel: "ביטול", back: "חזרה",
@@ -31,7 +31,7 @@ const TEXT = withLive({
     title: "Timings", tabs: { week: "All week", shabbat: "Shabbat", holiday: "Holidays" }, todayIs: "Today is", byCalendar: (kind) => `By the calendar: ${kind}`,
     add: "+ Add a schedule", none: "No schedules here", alsoWeekly: "A weekly schedule that also runs on this day", onOff: (name) => `Schedule ${name}`, hours: "24 hours",
     does: (on, cover) => (cover ? (on ? "Open" : "Close") : on ? "On" : "Off"), startsOn: (day) => `Starts: ${day}`,
-    newOne: "New schedule", edit: "Change a schedule", device: "Device", pickDevice: "Pick a device", name: "Name", days: "When",
+    newOne: "New schedule", edit: "Change a schedule", device: "Device", devices: "Devices", pickDevice: "Pick a device", name: "Name", days: "When",
     byWeek: "By day of the week", byKind: "Shabbat and holidays", skipHoly: "Not on Shabbat and holidays", times: "Times", action: "Action", base: "By", fixed: "A fixed time", time: "Time",
     minutes: "Minutes", side: "Before or after", before: "before", after: "after", settings: "AC settings", own: (what) => `As usual${what ? ` (${what})` : ""}`, other: "Others",
     mode: "Mode", temperature: "Temperature", fanSpeed: "Fan", asEach: "As usual", removeTime: "Remove this time", addTime: "+ Add a time", save: "Save", cancel: "Cancel", back: "Back",
@@ -121,6 +121,16 @@ class Timings extends LivePage {
 
   itemOf(entity) { return this.items.find((i) => i.entity === entity); }
 
+  // What a form is about. Several devices, as a spoken timing can have, are like a group of them
+  itemFor({ entity, entities }) {
+    if (!entities) return this.itemOf(entity);
+    const items = entities.map((id) => this.itemOf(id));
+    if (items.includes(undefined)) return undefined;
+    const kinds = new Set(items.map((i) => i.kind.replace("_group", ""))), names = items.map((i) => i.name);
+    return { kind: kinds.size === 1 ? [...kinds][0] : "several", entity: "several", names, members: items.flatMap((i) => i.members || [i.id]),
+      name: names.length > 3 ? `${names[0]} +${names.length - 1}` : names.join(", ") };
+  }
+
   schedule({ s, days }, clock, repeated = false) {
     const t = this.t, id = s.schedule_id, on = this.isOn(s), items = entitiesOf(s).map((e) => this.itemOf(e) || { name: this.nameOf(e) });
     const icon = el("span", { className: "circle" }, this.icon(KIND_ICON[items[0]?.kind] || "calendar-clock"));
@@ -193,7 +203,7 @@ class Timings extends LivePage {
     const form = s && read(s, this.ids, this.clock.now.day), usual = { mode: this.tab === "week" ? "week" : "kinds", weekdays: [...WEEK], notHoly: false, kinds: this.tab === "week" ? ["shabbat"] : [this.tab] };
     this.asking = this.removing = null;
     for (const key of ["save", "remove"]) this.problems.delete(key);
-    if (s && !(form && this.itemOf(form.entity))) this.form = { was: s, readOnly: true };
+    if (s && !(form && this.itemFor(form))) this.form = { was: s, readOnly: true };
     else this.form = form ? { ...form, was: s, days: { ...usual, ...form.days }, times: form.times.map((x) => ({ ...x, before: x.offset < 0 })) } : { was: null, name: "", entity: "", days: usual, times: [{ on: true, base: "fixed", time: "" }] };
     this.opened = s ? `edit-${s.schedule_id}` : "add";
     this.draw();
@@ -225,7 +235,7 @@ class Timings extends LivePage {
     skip.dataset.id = "not-holy";
     skip.addEventListener("change", set(() => { days.notHoly = skip.checked; }));
     return [title,
-      this.section(null, [this.row("device", this.choice("device", t.device, [...(form.entity ? [] : [["", t.pickDevice]]), ...devices], form.entity, (v) => this.device(v))), this.row("name", el("label", {}, t.name, name))]),
+      this.section(null, [form.entities ? this.row("devices", el("span", { className: "soft", textContent: t.devices }), el("p", { textContent: form.entities.map((id) => Object.fromEntries(devices)[id]).join(", ") })) : this.row("device", this.choice("device", t.device, [...(form.entity ? [] : [["", t.pickDevice]]), ...devices], form.entity, (v) => this.device(v))), this.row("name", el("label", {}, t.name, name))]),
       this.section(t.days, [this.row("days",
         ...(this.ids.day_type ? [el("div", { className: "chips" }, ...[["week", t.byWeek], ["kinds", t.byKind]].map(([mode, text]) => this.chip(`days-${mode}`, text, days.mode === mode, set(() => { days.mode = mode; }))))] : []),
         el("div", { className: days.mode === "week" ? "weekdays" : "chips" }, ...(days.mode === "week"
@@ -246,7 +256,7 @@ class Timings extends LivePage {
   }
 
   time(time, n) {
-    const t = this.t, { form } = this, item = this.itemOf(form.entity), cover = item?.kind === "cover", set = (change) => (v) => { change(v); this.draw(); };
+    const t = this.t, { form } = this, item = this.itemFor(form), cover = item?.kind === "cover", set = (change) => (v) => { change(v); this.draw(); };
     const fields = [
       this.choice(`do-${n}`, t.action, [["on", t.does(true, cover)], ["off", t.does(false, cover)]], time.on ? "on" : "off", set((v) => { time.on = v === "on"; })),
       this.choice(`base-${n}`, t.base, [["fixed", t.fixed], ["sunrise", t.sun.sunrise], ["sunset", t.sun.sunset]], time.base, set((v) => this.base(time, v))),
@@ -306,7 +316,7 @@ class Timings extends LivePage {
 
   wrong() {
     const { form } = this;
-    if (!this.itemOf(form.entity)) return "device";
+    if (!this.itemFor(form)) return "device";
     const bad = wrong(form, this.clock.sun);
     return bad || (form.name.trim() && this.taken(form.name.trim()) ? "name" : null);
   }
@@ -315,7 +325,7 @@ class Timings extends LivePage {
 
   // The device and its days; with the first time, and then a number, when there is such a schedule already
   suggested() {
-    const { form, t } = this, item = this.itemOf(form.entity);
+    const { form, t } = this, item = this.itemFor(form);
     if (!item) return "";
     const { mode, weekdays, kinds } = form.days, first = form.times[0];
     const name = [item.name, mode === "week" ? this.weekText(weekdays) : kinds.map((k) => t.dayKinds[k]).join(", ")].filter(Boolean).join(" · ");

@@ -29,6 +29,7 @@ from .voice_timing import Save
 
 _LOGGER = logging.getLogger(__name__)
 PARALLEL_UPDATES = 0
+LONGEST_NAME = 40    # of several devices, in a timing's name
 REPLY_WITHIN = 300   # seconds, as Home Assistant keeps a conversation
 COVER_ACTION = {OPEN: "open_cover", CLOSE: "close_cover", voice_rules.STOP: "stop_cover"}
 NO_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
@@ -81,7 +82,7 @@ class Voice(conversation.ConversationEntity):
         if isinstance(found, Look):
             return self._look(found, home, hebrew), None
         if isinstance(found, Say):
-            return voice_texts.refuse(hebrew, found.why, found.words, found.family), None
+            return voice_texts.refuse(hebrew, found.why, found.words, found.family, found.where, found.roomless), None
         if isinstance(found, Save) or found.kept.do:
             return await self._timing(found.kept, home, hebrew, context, save=isinstance(found, Save))
         rooms = [home.rooms[r][0] for r in found.kept.rooms]
@@ -169,39 +170,45 @@ class Voice(conversation.ConversationEntity):
         """Like _answer"""
         if timings.schedules(self.hass) is None:
             return voice_texts.no_when(hebrew, None), None
-        asked = kept.do.things[0]
-        thing = next((t for t in home.things if t.id == asked.id), asked)
-        name = home.label(thing)
+        by_id = {t.id: t for t in home.things}
+        asked = [by_id.get(t.id, t) for t in kept.do.things]
+        things = tuple(t for t in asked if t.entity)    # one that only isn't connected now can have a timing
+        left_out = [(home.label(t), "not_connected" if self._gone(t.id) else "not_set_up") for t in asked if not t.entity]
+        if left_out and (save or not things):
+            return voice_texts.done(hebrew, ON, [], left_out), None
+        names = [(t.family, home.label(t)) for t in things]
+        name = voice_texts.listed(hebrew, names)
         try:
-            if thing.entity is None:            # one that only isn't connected now can have a timing
-                return voice_texts.not_done(hebrew, name, "not_connected" if self._gone(thing.id) else "not_set_up"), None
-            await self._may_switch(thing.entity, context)
+            for thing in things:
+                await self._may_switch(thing.entity, context)
             if save:
-                return await self._save(kept, thing, name, hebrew, context), None
+                return await self._save(kept, things, names, hebrew, context), None
             if kept.needs != "yes":
                 return voice_texts.ask_when(hebrew, kept.needs, kept.when), kept
-            settings = self._settings(thing, kept.do.settings) if thing.family == AC and kept.do.settings else {}
+            settings = self._settings(things, kept.do.settings) if kept.do.settings else {}
         except Unauthorized:
             return voice_texts.not_done(hebrew, name, "not_allowed"), None
         except NotPossible:
             return voice_texts.not_done(hebrew, name, "no_code"), None
-        boiler = self.entry.runtime_data.boilers.get(switcher_id(self.hass, thing.entity)) if thing.family == BOILER else None
+        boilers = [self.entry.runtime_data.boilers.get(switcher_id(self.hass, t.entity)) for t in things if t.family == BOILER]
         now = dt_util.now()
-        plan = voice_plan.plan(kept.do, kept.when, now, timings.sun(self.hass), boiler and boiler.minutes)
+        plan = voice_plan.plan(kept.do, kept.when, now, timings.sun(self.hass), min((b.minutes for b in boilers if b), default=None))
         if isinstance(plan, str):
             return voice_texts.refuse(hebrew, plan), None
         if voice_plan.needs_day_type(plan) and not self._day_type():
             return voice_texts.refuse(hebrew, "days"), None
-        return voice_texts.read_back(hebrew, name, plan, settings, now.date()), replace(kept, do=replace(kept.do, settings=settings), plan=plan)
+        do = replace(kept.do, things=things, settings=settings)
+        return voice_texts.read_back(hebrew, name, plan, settings, now.date(), left_out), replace(kept, do=do, plan=plan)
 
-    async def _save(self, kept, thing, name, hebrew, context):
+    async def _save(self, kept, things, names, hebrew, context):
         now, sun = dt_util.now(), timings.sun(self.hass)
         plan = voice_plan.again(kept.plan, now, sun)
         if isinstance(plan, str):
             return voice_texts.refuse(hebrew, plan)
-        title = voice_texts.title(hebrew, name, plan, {s["name"] for s in timings.schedules(self.hass)})
+        title = voice_texts.title(hebrew, voice_texts.listed(hebrew, names, LONGEST_NAME), plan, {s["name"] for s in timings.schedules(self.hass)})
+        made = voice_plan.schedule(plan, [t.entity for t in things], title, kept.do.settings, self._day_type(), now, sun)
         try:
-            await timings.async_add(self.hass, voice_plan.schedule(plan, thing.entity, title, kept.do.settings, self._day_type(), now, sun), context)
+            await timings.async_add(self.hass, made, context)
         except Unauthorized:
             raise
         except HomeAssistantError as err:
@@ -212,10 +219,10 @@ class Voice(conversation.ConversationEntity):
     def _day_type(self):
         return entity_ids(self.hass, self.entry).get("day_type")
 
-    def _settings(self, thing, asked):
-        """All that the AC will be sent, so that the timing stays as it was read back. A group's ACs can differ in what wasn't said."""
+    def _settings(self, things, asked):
+        """All that the AC will be sent, so that the timing stays as it was read back. Several ACs can differ in what wasn't said."""
         switches = self.entry.runtime_data.switches
-        acs = [switches[i] for m in thing.members or [thing.entity] if (i := switcher_id(self.hass, m)) in switches]
+        acs = [switches[i] for t in things for m in t.members or [t.entity] if (i := switcher_id(self.hass, m)) in switches]
         sent = [{k: v for k, v in ac.sends(**asked).items() if v is not None} for ac in acs]
         return sent[0] if sent and all(s == sent[0] for s in sent) else asked
 

@@ -7,7 +7,8 @@
 //   days: { "2027-04-21": "holiday", … }, the coming days that aren't regular, or undefined while that isn't known
 //
 // The form of a schedule (read, write):
-//   { name, entity, days, times, from? }
+//   { name, entity, entities?, days, times, from? }
+//     entities: when they are several, that are all switched the same
 //     days:  { mode: "week", weekdays: ["sun", …], notHoly } or { mode: "kinds", kinds: ["shabbat", …] }
 //     times: [{ on, base: "fixed", time: "07:00" } or { on, base: "sunset", offset: -30 }], each with `settings` for an AC
 //            that turns on with others than its own: { mode, temperature?, fan? }
@@ -164,19 +165,29 @@ export function barOf(s, sun) {
 /** The form of a schedule, or null when it has something that the form can't show. */
 export function read(s, ids, today) {
   const days = daysOf(s, ids), [entity, ...others] = entitiesOf(s);
-  if (!days || s.repeat_type !== "repeat" || s.end_date || !entity || others.length || entity.startsWith("climate.")) return null;
+  const entities = [entity, ...others];
+  if (!days || s.repeat_type !== "repeat" || s.end_date || !entity || entities.some((id) => id.startsWith("climate."))) return null;
   const times = [];
   for (const slot of s.timeslots) {
-    const time = readTime(slot.start), [action] = slot.actions;
-    const { entity_id: _, ...data } = action?.service_data || {};
-    const on = !turnsOff(slot), domain = entity.split(".")[0];
-    const plain = domain === "cover" ? [`cover.${on ? "open" : "close"}_cover`] : [`${domain}.turn_${on ? "on" : "off"}`, `homeassistant.turn_${on ? "on" : "off"}`];
-    const settings = action?.service === WITH_SETTINGS ? data : null;
-    if (!time || slot.actions.length !== 1 || slot.track_conditions) return null;
-    if (settings ? !Object.keys(data).every((k) => ["mode", "temperature", "fan"].includes(k)) : !plain.includes(action.service) || Object.keys(data).length) return null;
-    times.push({ on, ...time, ...(settings && Object.keys(data).length ? { settings } : {}) });
+    const time = readTime(slot.start), on = !turnsOff(slot), does = slot.actions.map((action) => readAction(action, on));
+    if (!time || slot.track_conditions || does.includes(null) || new Set(does.map((d) => JSON.stringify(d.settings))).size !== 1) return null;
+    if (does.length !== entities.length || !same(does.map((d) => d.entity), entities)) return null;
+    const { settings } = does[0];
+    times.push({ on, ...time, ...(settings ? { settings } : {}) });
   }
-  return { name: s.name || "", entity, days, times, ...(s.start_date > today ? { from: s.start_date } : {}) };
+  return { name: s.name || "", entity, ...(others.length ? { entities } : {}), days, times, ...(s.start_date > today ? { from: s.start_date } : {}) };
+}
+
+// { entity, settings? } of an action that only turns on (or off), or null
+function readAction({ service, entity_id, service_data }, on) {
+  const { entity_id: inside, ...data } = service_data || {}, entity = entity_id || inside, domain = String(entity).split(".")[0], turn = on ? "on" : "off";
+  if (typeof entity !== "string") return null;
+  if (service === WITH_SETTINGS) {
+    if (!Object.keys(data).every((k) => ["mode", "temperature", "fan"].includes(k))) return null;
+    return { entity, ...(Object.keys(data).length ? { settings: data } : {}) };
+  }
+  const plain = domain === "cover" ? [`cover.${on ? "open" : "close"}_cover`] : [`${domain}.turn_${turn}`, `homeassistant.turn_${turn}`];
+  return plain.includes(service) && !Object.keys(data).length ? { entity } : null;
 }
 
 /** What is wrong with a form: "days", "times" (one is missing), "close" (two are less than 2 minutes apart), or null */
@@ -209,16 +220,20 @@ function stopOf(time, all, sun) {
 /** What createSchedule and saveSchedule take. `was` is the schedule that is edited: with the same times it keeps its stops. */
 export function write(form, ids, sun, was) {
   const times = [...form.times].sort((a, b) => minutesOf(a, sun) - minutesOf(b, sun));
-  const { mode, weekdays } = form.days, domain = form.entity.split(".")[0], when = conditionsOf(form.days, ids);
+  const { mode, weekdays } = form.days, when = conditionsOf(form.days, ids);
   const starts = times.map((t) => (t.base !== "fixed" ? sunText(t.base, t.offset) : t.time === "00:00" && when.conditions ? AFTER_MIDNIGHT : `${t.time}:00`));
   const kept = was && same(starts, was.timeslots.map((s) => fullTime(s.start))) && starts.length === new Set(starts).size;
+  const action = (t, entity_id) => {
+    const domain = entity_id.split(".")[0], settings = t.on && t.settings;
+    const service = domain === "cover" ? `cover.${t.on ? "open" : "close"}_cover` : settings ? WITH_SETTINGS : `${domain}.turn_${t.on ? "on" : "off"}`;
+    return { service, entity_id, ...(settings ? { service_data: { ...settings } } : {}) };
+  };
   return {
     name: form.name.trim(),
     weekdays: mode === "kinds" || weekdays.length === 7 ? ["daily"] : WEEK.filter((d) => weekdays.includes(d)),
     slots: times.map((t, n) => {
       const stop = kept ? was.timeslots.find((s) => fullTime(s.start) === starts[n]).stop : stopOf(t, times, sun);
-      const service = domain === "cover" ? `cover.${t.on ? "open" : "close"}_cover` : t.on && t.settings ? WITH_SETTINGS : `${domain}.turn_${t.on ? "on" : "off"}`;
-      return { start: starts[n], ...(stop ? { stop } : {}), ...when, actions: [{ service, entity_id: form.entity, ...(t.on && t.settings ? { service_data: { ...t.settings } } : {}) }] };
+      return { start: starts[n], ...(stop ? { stop } : {}), ...when, actions: (form.entities || [form.entity]).map((id) => action(t, id)) };
     }),
     ...(form.from ? { start_date: form.from } : {}),
   };

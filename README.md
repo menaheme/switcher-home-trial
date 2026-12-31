@@ -70,8 +70,9 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - 13 of the 286 AC remotes that the Switcher library knows can't be used: 5 have no codes, 5 can't be turned on, and 3 have no code that
   is sure to turn the AC off. Others lack heating, a fan speed or a single temperature, which are then not offered or refused.
 - For one remote (ELEC7022) the library sends the swing separately, so it can't be chosen.
-- The timings page changes schedules of one device or group. Others, such as those with several devices, an end date or conditions that
-  aren't about the day, are listed there and can be turned on and off, and are changed in the Scheduler's own card.
+- The timings page adds schedules of one device or group. A spoken one can have several devices: the page changes its days, times and
+  name, not its devices. Others, such as those with an end date, conditions that aren't about the day, or devices that aren't all
+  switched the same, are listed there and can be turned on and off, and are changed in the Scheduler's own card.
 - An AC receives infrared codes and doesn't answer, so Home Assistant shows what was sent, not what the AC did.
 - Turning a boiler on again while it is on starts its time anew. Turned on at the wall or in the app, only the Switcher app's own limit applies.
 - A group holds only lights, or only ACs. Boilers, plugs and shutters can't be in one.
