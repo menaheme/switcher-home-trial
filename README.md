@@ -96,13 +96,16 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 You need Home Assistant 2026.12 or newer with the Switcher integration, and the Scheduler component (tried with 3.3.9) for the
 timings.
 
-1. In the Marketplace, connect a GitHub account (a free one is enough). It is needed because this repository isn't in the Marketplace's
+1. Add the Switcher integration first, and check that Home Assistant shows your devices.
+2. In the Marketplace, find *Scheduler component* and install it. It is in the catalog, so it needs no GitHub account; the Marketplace
+   asks you to accept its warning once. Restart Home Assistant, then Settings → Devices & services → Add integration → *Scheduler*.
+3. In the Marketplace, connect a GitHub account (a free one is enough). It is needed because this repository isn't in the Marketplace's
    catalog: both to add it and to get its updates.
-2. Add `https://github.com/menaheme/switcher-home-trial` as a custom repository of type *Integration*, and install it.
-3. Restart Home Assistant.
-4. Settings → Devices & services → Add integration → *Switcher home (trial)*.
-5. Open *Home setup* in the sidebar and go through its steps.
-6. *Home* and *Timings* are in the sidebar too. To have them on a dashboard of your own, add the cards
+4. Add `https://github.com/menaheme/switcher-home-trial` as a custom repository of type *Integration*, and install it.
+5. Restart Home Assistant.
+6. Settings → Devices & services → Add integration → *Switcher home (trial)*.
+7. Open *Home setup* in the sidebar and go through its steps.
+8. *Home* and *Timings* are in the sidebar too. To have them on a dashboard of your own, add the cards
    `custom:switcher-home-trial-devices` and `custom:switcher-home-trial-schedule`.
 
 ## Development
