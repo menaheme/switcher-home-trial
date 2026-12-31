@@ -647,8 +647,10 @@ async def speaking(ha, acs):
     reader = await someone(ha, "reader", "system-read-only")
     for what, text in (("a light", f"תדליק את {lamp}"), ("the boiler", "תדליק את הדוד"), ("an AC", f"תדליק את {its_name}")):
         await did(f"{what}, by someone who may only look", text, [], "לא הצלחתי", who=reader)
-    said, question, _ = await say(ha, "what time is it", language="en")
-    check("Home Assistant's own assistant gets the rest", (any(c.isdigit() for c in said or "") or said, question), (True, False))
+    _, _, talk = await say(ha, "תדליק את המזגן")
+    for what, conversation in (("", None), (", also instead of a reply in Hebrew", talk)):
+        said, question, _ = await say(ha, "what time is it", conversation, language="en")
+        check(f"Home Assistant's own assistant gets the rest{what}", (any(c.isdigit() for c in said or "") or said, question), (True, False))
     room = await ha.ws(type="config/area_registry/create", name="מחסן")
     await did("a light in a room without one", "תדליק את האור במחסן", [], 'לא מצאתי אור ב"מחסן"')
     await ha.ws(type="config/area_registry/delete", area_id=room["area_id"])
@@ -985,8 +987,8 @@ async def spoken_timings(ha, light, zone, day_type):
     made, answer = await asked("a timing, and then no", f"תדליק את {name} כל יום בשקיעה", "לא")
     check("after a no nothing is saved", (made, answer), ([], "בסדר, לא עשיתי כלום."))
 
-    made, answer = await asked("every day from sunset to sunrise", f"תדליק את {name} כל יום מהשקיעה עד הזריחה", "כן")
-    check("the timing by the sun is saved", ([sorted(slots(s)) for s in made], "נשמר" in (answer or "") or answer),
+    made, answer = await asked("every day from sunset to sunrise", f"תדליק את {name} כל יום מהשקיעה עד הזריחה", "yes")
+    check("the timing by the sun is saved, and the answer stays in the question's language", ([sorted(slots(s)) for s in made], "נשמר" in (answer or "") or answer),
           ([[("sunrise+00:00:00", ["light.turn_off"], []), ("sunset+00:00:00", ["light.turn_on"], [])]], True))
     for s in made:
         state = await ha.state(s["entity_id"])

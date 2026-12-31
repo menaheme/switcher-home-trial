@@ -47,7 +47,7 @@ class Voice(conversation.ConversationEntity):
     def __init__(self, entry):
         self.entry = entry
         self._attr_unique_id = f"{entry.entry_id}-voice"
-        self._asked = {}     # {conversation ID: (what the question back needs, when it was asked)}
+        self._asked = {}     # {conversation ID: (what the question back needs, when it was asked, whether in Hebrew)}
 
     @property
     def supported_languages(self):
@@ -56,7 +56,7 @@ class Voice(conversation.ConversationEntity):
     async def _async_handle_message(self, user_input, chat_log):
         now, talk = monotonic(), chat_log.conversation_id
         self._asked = {i: a for i, a in self._asked.items() if now - a[1] < REPLY_WITHIN}
-        kept, _ = self._asked.pop(talk, (None, 0))
+        kept, _, asked_in_hebrew = self._asked.pop(talk, (None, 0, False))
         home, hebrew = self._home(), voice_texts.in_hebrew(user_input.text, user_input.language)
         found = voice_timing.understand(user_input.text, home, kept)
         if found is None or isinstance(found, Say) and found.others:
@@ -65,9 +65,10 @@ class Voice(conversation.ConversationEntity):
                 agent_id=conversation.HOME_ASSISTANT_AGENT, device_id=user_input.device_id, satellite_id=user_input.satellite_id)
             if found is None or result.response.error_code not in NOT_KNOWN:
                 return result
+        hebrew = hebrew or asked_in_hebrew       # the reply can be only a name in English
         said, kept = await self._answer(found, home, hebrew, user_input.context)
         if kept:
-            self._asked[talk] = kept, now
+            self._asked[talk] = kept, now, hebrew
         chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=user_input.agent_id, content=said))
         response = intent.IntentResponse(language=user_input.language)
         response.async_set_speech(said)
