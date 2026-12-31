@@ -166,6 +166,53 @@ class Wants(unittest.TestCase):
         self.assertEqual(wanted(f"{FRIDAY}T18:30", schedule("P", ("18:00", "light.turn_off", "light.a", other))), ({}, []))
 
 
+def for_once(name, *slots, day=FRIDAY, **more):
+    return schedule(name, *slots, repeat_type="single", start_date=day, end_date=day, **more)
+
+
+class Once(unittest.TestCase):
+    """For one day only, as a spoken one. The Scheduler deletes it after its last time."""
+
+    OFF = for_once("Once", ("19:00", "light.turn_off", "light.a"))
+
+    def seen(self, now, *schedules, seen=None):
+        return G.once(seen or {}, local(now), ZONE, sun, schedules)
+
+    def test_it_counts_on_its_day(self):
+        for now, want in ((f"{FRIDAY}T18:59", ("on", "03-05 17:30", "Shabbat light")), (f"{FRIDAY}T19:00", ("off", "03-05 19:00", "Once")),
+                          (f"{SATURDAY}T09:00", ("on", "03-06 08:00", "Shabbat light"))):
+            with self.subTest(now):
+                self.assertEqual(wanted(now, self.OFF, SHABBAT_LIGHT), ({"light.a": want}, []))
+
+    def test_one_that_ran_is_kept_when_it_is_gone(self):
+        seen = self.seen(f"{FRIDAY}T18:59", self.OFF, SHABBAT_LIGHT)
+        self.assertEqual(list(seen), ["Once"])
+        after = self.seen(f"{FRIDAY}T19:01", SHABBAT_LIGHT, seen=seen)
+        self.assertEqual(wanted(f"{FRIDAY}T19:01", *after.values(), SHABBAT_LIGHT)[0], {"light.a": ("off", "03-05 19:00", "Once")})
+
+    def test_one_that_was_deleted_before_its_time(self):
+        self.assertEqual(self.seen(f"{FRIDAY}T18:59", seen=self.seen(f"{FRIDAY}T18:00", self.OFF)), {})
+
+    def test_one_that_was_deleted_between_its_times(self):
+        both = for_once("Both", ("18:00", "light.turn_on", "light.a"), ("20:00", "light.turn_off", "light.a"))
+        after = self.seen(f"{FRIDAY}T19:00", seen=self.seen(f"{FRIDAY}T18:00", both))
+        self.assertEqual([t["start"] for t in after["Both"]["timeslots"]], ["18:00:00"])
+        self.assertEqual([t["start"] for t in self.seen(f"{FRIDAY}T21:00", seen=after)["Both"]["timeslots"]], ["18:00:00"])
+
+    def test_only_while_it_can_matter(self):
+        self.assertEqual(self.seen(f"{FRIDAY}T18:00", {**self.OFF, "enabled": False}), {})
+        self.assertEqual(self.seen("2027-04-05T18:00", seen=self.seen(f"{FRIDAY}T18:00", self.OFF)), {})
+
+    def test_when_it_is_next(self):
+        found, puzzling = G.upcoming(NOTHING, local(f"{FRIDAY}T18:00"), ZONE, sun, [self.OFF], IDS, lambda e: [e])
+        self.assertEqual((list(found["light.a"]), puzzling), ([False], {}))
+        self.assertEqual(G.upcoming(NOTHING, local(f"{FRIDAY}T19:30"), ZONE, sun, [self.OFF], IDS, lambda e: [e]), ({}, {}))
+
+    def test_it_was_due(self):
+        for day, there in ((FRIDAY, True), (SATURDAY, False)):
+            self.assertEqual(bool(G.due(NOTHING, local(f"{day}T18:59"), local(f"{day}T19:00"), ZONE, sun, [self.OFF], IDS, lambda e: [e])), there)
+
+
 class Due(unittest.TestCase):
     """Which schedules were due in between, on any day: the alerts look whether they switched."""
 

@@ -12,12 +12,12 @@ export const TALK_TEXT = {
   he: {
     talk: "דיבור", talkTitle: "מה לעשות?", talkHelp: "מקישים על המיקרופון שבמקלדת, אומרים, ושולחים. אפשר גם להקליד.", talkSend: "שליחה", talkBusy: "רגע…",
     talkNone: "לא הגיעה תשובה. בדקו בדף אם זה בוצע לפני ששולחים שוב.", talkMe: "אמרתם", talkHome: "הבית", talkExamples: "לדוגמה",
-    examples: { light: (room) => `תדליק את האור ב${room}`, ac: (room) => `מזגן ב${room} על 24`, boiler: () => "תדליק את הדוד לשעה", on: () => "מה דולק?", when: () => "מתי הדוד נדלק?" },
+    examples: { light: (room) => `תדליק את האור ב${room}`, ac: (room) => `מזגן ב${room} על 24`, boiler: () => "תדליק את הדוד לשעה", timing: () => "כל יום בשש בבוקר תדליק את הדוד לשעה", on: () => "מה דולק?", when: () => "מתי הדוד נדלק?" },
   },
   en: {
     talk: "Speak", talkTitle: "What should I do?", talkHelp: "Tap the microphone on the keyboard, speak, and send. You can also type.", talkSend: "Send", talkBusy: "One moment…",
     talkNone: "There was no answer. Look on the page whether it was done before you send it again.", talkMe: "You", talkHome: "The home", talkExamples: "For example",
-    examples: { light: (room) => `Turn on the light in the ${room}`, ac: (room) => `Set the ${room} AC to 24`, boiler: () => "Turn on the boiler for an hour", on: () => "What is on?", when: () => "When does the boiler turn on?" },
+    examples: { light: (room) => `Turn on the light in the ${room}`, ac: (room) => `Set the ${room} AC to 24`, boiler: () => "Turn on the boiler for an hour", timing: () => "Turn on the boiler every day at 6 am for an hour", on: () => "What is on?", when: () => "When does the boiler turn on?" },
   },
 };
 
@@ -89,7 +89,7 @@ export const withTalk = (Base) => class extends Base {
   talkExamples() {
     const t = this.t, room = (kind) => this.home.rooms.find((r) => r.name && r.items.some((i) => i.kind === kind && i.entity))?.name, boiler = this.items.some((i) => i.kind === "boiler" && i.entity);
     const [light, ac] = [room("light"), room("ac")];
-    return [light && t.examples.light(light), ac && t.examples.ac(ac), boiler && t.examples.boiler(), t.examples.on(), boiler && this.hasScheduler && t.examples.when()].filter(Boolean);
+    return [light && t.examples.light(light), ac && t.examples.ac(ac), boiler && t.examples.boiler(), boiler && this.hasScheduler && t.examples.timing(), t.examples.on(), boiler && this.hasScheduler && t.examples.when()].filter(Boolean);
   }
 
   // At the top of the screen, where the keyboard doesn't cover it

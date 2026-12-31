@@ -147,6 +147,7 @@ export const PAGE_STYLE = `${STYLE}
   .good { color: var(--success-color, #1b7a3d); }
   .save { position: sticky; bottom: 0; padding: 8px 0; background: var(--primary-background-color); }
   .save button, .wide { width: 100%; }
+  .save > * + button { margin-top: 8px; }
   .ends { display: flex; justify-content: space-between; gap: 8px; }
   .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }`;
 

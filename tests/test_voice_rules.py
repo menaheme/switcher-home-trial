@@ -12,19 +12,7 @@ import homes  # noqa: E402
 import voice as V  # noqa: E402
 
 
-class Sentences(unittest.TestCase):
-    def check(self, made_up, lines):
-        home, kept = V.home_of(made_up), None
-        for line in lines.strip().splitlines():
-            text, _, wanted = (part.strip() for part in line.partition(" = "))
-            reply = text.startswith(">")
-            with self.subTest(text):
-                found = V.RULES.understand(text.lstrip("> "), home, kept if reply else None)
-                self.assertEqual(V.shown(found), wanted)
-                kept = getattr(found, "kept", None)
-
-
-class Switching(Sentences):
+class Switching(V.Sentences):
     def test_one_device_or_all_of_a_room(self):
         self.check(homes.big(), """
             תדליק את האור במרתף = on cellar_lamp
@@ -119,7 +107,6 @@ class Switching(Sentences):
             turn off the upper ACs = off upper_acs
             set the cellar air conditioner to 23 degrees = on cellar_ac 23
             turn on the boiler for half an hour = on heater 30min
-            turn the boiler on at 7 = say later
             don't turn on the boiler = say not
             close the shutter = close shade
             turn on the AC = ask room on
@@ -127,20 +114,14 @@ class Switching(Sentences):
             turn off everything = off 20 things""")
 
 
-class NotDone(Sentences):
+class NotDone(V.Sentences):
     def test_later_is_never_now(self):
         self.check(homes.big(), """
-            תדליק את הדוד בעוד שעה = say later
-            תדליק את הדוד בשעה 7 = say later
-            תדליק את הדוד בשש = say later
-            תדליק את הדוד ב-7 = say later
-            תדליק את האור במרתף בשבע = say later
-            תדליק את הדוד ב-7:00 = say later
-            תדליק את הדוד מחר = say later
-            תכבה את הדוד בעוד חצי שעה = say later
-            תכבה את המזגן במרתף ב-23 = say later
-            תדליק את האור במרתף בערב = say later
-            תדליק את האור במרתף בשבת = say later
+            תדליק את הדוד לפני השקיעה = say later
+            תדליק את הדוד בתוך שעה = say later
+            תדליק את הדוד לפני שש = say later
+            תדליק את הדוד כל שעה = say later
+            תכבה את האור במרתף כשאני יוצא = say later
             תכבה את המזגן במרתף אם הוא דולק = say later""")
 
     def test_not_and_except(self):
@@ -170,7 +151,7 @@ class NotDone(Sentences):
             תדליק את הדוד = HA""")
 
 
-class Replies(Sentences):
+class Replies(V.Sentences):
     def test_what_was_missing(self):
         self.check(homes.big(), """
             המזגן בגינה = ask verb
@@ -199,7 +180,7 @@ class Replies(Sentences):
             > בגינה = on garden_path,garden_wall""")
 
 
-class Questions(Sentences):
+class Questions(V.Sentences):
     def test_what_is_on(self):
         self.check(V.awkward(), """
             מה דולק? = list on 11 things

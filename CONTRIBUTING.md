@@ -59,7 +59,8 @@ In `custom_components/switcher_home_trial/`:
     waits when it must. `texts.py`: the words of every alert.
   - `updates.py`: installs updates at night. `update_rules.py`: which, and on which nights.
 - `conversation.py`: speaking to the home, as a conversation agent of Home Assistant's Assist. `voice_home.py`: the devices, rooms and
-  names that can be said. `voice_rules.py`: what a sentence asks for. `voice_texts.py`: what is answered.
+  names that can be said. `voice_rules.py`: what a sentence asks for. `voice_timing.py`: the same for one that says when, and the replies
+  to what it asks back. `voice_plan.py`: the Scheduler schedule made from that. `voice_texts.py`: what is answered.
 - `diagnostics.py`: the file for asking for help. Only what is listed there gets in.
 - `config_flow.py`: adding it asks nothing; its options set an AC's "on" and a boiler's time, add, replace or remove an AC group, and hide
   linked wall switches.

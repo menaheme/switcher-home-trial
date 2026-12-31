@@ -1,14 +1,14 @@
 """What a spoken sentence asks of this home, in Hebrew or in English.
 
-understand() gets the sentence and the home's own rooms and devices, and answers with one of:
+voice_timing.py gets the sentence, takes out what says when, and asks here about the rest. The answer is one of:
     Do     switch these devices
     Look   answer a question about them
     Ask    something is missing or could be more than one thing; `kept` is what was understood, for the reply
     Say    it isn't done, and why
     None   nothing here is about this home's Switcher devices: Home Assistant's own assistant gets it
 
-Nothing is guessed: a word that isn't understood stops the sentence, and so do "don't" and every time of day, because doing
-now what was asked for later is worse than not doing it. A sentence about an AC or a boiler is never None, so that nothing
+Nothing is guessed: a word that isn't understood stops the sentence, and so do "don't" and every word about time that is still
+here, because doing now what was asked for later is worse than not doing it. A sentence about an AC or a boiler is never None, so that nothing
 else switches them. No Home Assistant here; conversation.py asks, and acts. The answers' words are in voice_texts.py.
 """
 
@@ -70,13 +70,16 @@ class Look:
 
 @dataclass(frozen=True)
 class Kept:
-    needs: str                 # "which", "room", "what", "verb" or "degrees"
+    needs: str                 # "which", "room", "what", "verb" or "degrees"; of a timing also "hour", "part", "often" or "yes"
     verb: str | None
     families: frozenset = frozenset()
     rooms: frozenset = frozenset()
     among: tuple | None = None                       # IDs of the things it can be
     settings: dict = field(default_factory=dict)
     minutes: int | None = None
+    when: object = None                              # of a timing: voice_timing.When,
+    do: Do | None = None                             # what it does, once that is known,
+    plan: object = None                              # and voice_plan.Plan, once it was read back
 
 
 @dataclass(frozen=True)
@@ -219,7 +222,7 @@ def _name_words(name):
     return [w for w in words if w not in IN_A_NAME] or words
 
 
-class _Sentence:
+class Sentence:
     def __init__(self, words, home, among=None, about_rooms=False):
         """`about_rooms`: what is called like a room is the room, and not a light with the same name"""
         self.words, self.home = words, home
@@ -323,18 +326,19 @@ class _Sentence:
 
     def _number(self, n):
         word, digit = self.words[n], lambda at: int(found[1:]) if at < len(self.words) and (found := self._in(at, UNITS)) else None
+        after = self.words[n + 1] if n + 1 < len(self.words) else ""      # "for", "at" and the like begin another number
         if word.isdigit():
             return int(word), n + 1
         if teen := self._in(n, TEENS):
             return int(teen[1:]), n + 1
         if tens := self._in(n, TENS):
-            more = digit(n + 1)
+            more = digit(n + 1) if after.removeprefix("ו") in UNITS else None
             return int(tens[1:]) + (more or 0), n + (2 if more else 1)
         if self._in(n, TEN):
             return 10, n + 1
         if (one := digit(n)) is None:
             return None, n
-        if n + 1 < len(self.words) and self._in(n + 1, TEN):
+        if after in TEN:
             return 10 + one, n + 2
         return one, n + 1
 
@@ -382,9 +386,10 @@ class _Sentence:
         else:
             return None, n
         more = end + 1 if at(end, {"and", "ו"}) else end
-        if at(more, HALF | QUARTER):
+        bare = self.words[more].removeprefix("ו") if more < len(self.words) else ""    # "in an hour, for half an hour" is two lengths
+        if at(more, HALF | QUARTER) and bare in HALF | QUARTER:
             return minutes + (30 if at(more, HALF) else 15), more + 1
-        if more in numbers and at(numbers[more][1], MINUTES):
+        if more in numbers and (bare.isdigit() or bare in {*UNITS, *TEENS, *TENS, *TEN}) and at(numbers[more][1], MINUTES):
             return minutes + numbers[more][0], numbers[more][1] + 1
         return minutes, end
 
@@ -472,31 +477,42 @@ class _Sentence:
         return Say("not_understood", " ".join(self.words[n] for n in places)) if self.guarded() else None
 
 
-def understand(text, home, kept=None):
-    """`kept`: from the last answer in this conversation, when that was an Ask"""
-    found = _understand(split(text), home, kept)
+def given_back(found, text):
+    """The words that weren't understood, as they were written"""
     if isinstance(found, Say) and found.why == "not_understood":
-        written = {_squeeze(w): w for w in re.findall("[א-ת]+", text)}      # given back as it was written
+        written = {_squeeze(w): w for w in re.findall("[א-ת]+", text)}
         return replace(found, words=" ".join(written.get(w, w) for w in found.words.split()))
     return found
 
 
-def _understand(words, home, kept):
-    if not words:
+def dropped(words):
+    """Whether it only says no"""
+    return len(words) <= 3 and any(w in NO for w in words) and all(w in NO or w in FILLERS for w in words)
+
+
+def reply(words, home, kept):
+    """What it asks as the reply to `kept`. None when it is something new."""
+    s = Sentence(words, home, kept.among)
+    if kept.needs != "verb" and (s.verbs() or any(w in QUESTION for w in words)):
         return None
-    if kept:
-        if len(words) <= 3 and any(w in NO for w in words) and all(w in NO or w in FILLERS for w in words):
-            return Say("dropped")
-        reply = _Sentence(words, home, kept.among)
-        if not reply.verbs() and not any(w in QUESTION for w in words) or kept.needs == "verb":
-            if (answer := _reply(_Sentence(words, home, kept.among), kept)) is not None:
-                return answer
-    s = _Sentence(words, home, about_rooms=any(VERBS.get(w) in (COOL, HEAT) for w in words))
-    asks = any(w in QUESTION and n not in s.in_names for n, w in enumerate(words))
-    states = [n for n, w in enumerate(words) if w in IS and w not in ("on", "off", "open") and n not in s.in_names]
-    if asks or (states and not s.verbs()):
-        return _question(words, home)
-    return _command(s, s.verbs())
+    return _reply(Sentence(words, home, kept.among), kept)
+
+
+def is_question(words, home):
+    s = _sentence(words, home)
+    if any(w in QUESTION and n not in s.in_names for n, w in enumerate(words)):
+        return True
+    return any(w in IS and w not in ("on", "off", "open") and n not in s.in_names for n, w in enumerate(words)) and not s.verbs()
+
+
+def command(words, home, on=False):
+    """`on`: how long was said, so it is about turning on also without a word for it"""
+    s = _sentence(words, home)
+    return _command(s, s.verbs(), on=on)
+
+
+def _sentence(words, home):
+    return Sentence(words, home, about_rooms=any(VERBS.get(w) in (COOL, HEAT) for w in words))
 
 
 def _reply(s, kept):
@@ -528,7 +544,7 @@ def _among(s, kept):
     return s
 
 
-def _command(s, verbs, read=True):
+def _command(s, verbs, read=True, on=False):
     if read:
         numbers = s.read_time()
         ac = AC in s.families or bool({COOL, HEAT} & set(verbs)) or any(t.family == AC for things in s.named.values() for t in things)
@@ -539,7 +555,7 @@ def _command(s, verbs, read=True):
     if not verbs:
         if s.later or not (s.named or s.families):
             return s.lost(s.rest())
-        verbs = [ON] if s.settings or s.minutes else []
+        verbs = [ON] if s.settings or s.minutes or on else []
     if len(verbs) > 1:
         return Say("one") if target else s.lost()
     if target or s.partly(s.rest(), s.things) and s.rest():
@@ -655,8 +671,8 @@ def _which(s, verb, things):
     return Ask(Kept("which", verb, among=tuple(t.id for t in things)), tuple(things))
 
 
-def _question(words, home):
-    s = _Sentence(words, home, about_rooms=any(w in WHAT | HOW_MUCH | WARMTH for w in words))
+def question(words, home):
+    s = Sentence(words, home, about_rooms=any(w in WHAT | HOW_MUCH | WARMTH for w in words))
     said = [n for n in range(len(words)) if n not in s.in_names]
     any_of = lambda some: [n for n in said if s._in(n, some)]   # noqa: E731
     if any(w in VERBS and VERBS[w] not in (OPEN, CLOSE, COOL) or w in WHY for w in words):

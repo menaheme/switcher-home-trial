@@ -7,7 +7,7 @@
 import { el } from "./page.js";
 import { KIND_ICON, LIVE_STYLE, LivePage, withLive } from "./live.js";
 import { deleteSchedule, saveSchedule, setEnabled, startOn } from "./schedules.js";
-import { SPECIAL, WEEK, addDays, barOf, daysOf, entitiesOf, inSlotNow, read, runsOnKind, slotMinutes, turnsOff, write, wrong } from "./timing-model.js";
+import { SPECIAL, WEEK, addDays, barOf, daysOf, entitiesOf, inSlotNow, onceOn, read, runsOnKind, slotMinutes, turnsOff, write, wrong } from "./timing-model.js";
 
 const TABS = { week: [], shabbat: ["shabbat_eve", "shabbat"], holiday: ["holiday_eve", "holiday"] };
 
@@ -19,12 +19,13 @@ const TEXT = withLive({
     newOne: "תזמון חדש", edit: "עריכת תזמון", device: "מכשיר", pickDevice: "בחירת מכשיר", name: "שם", days: "מתי",
     byWeek: "לפי ימי השבוע", byKind: "שבתות וחגים", skipHoly: "לא בשבת ובחג", times: "שעות", action: "פעולה", base: "לפי", fixed: "שעה קבועה", time: "שעה",
     minutes: "דקות", side: "לפני או אחרי", before: "לפני", after: "אחרי", settings: "הגדרות המזגן", own: (what) => `כרגיל${what ? ` (${what})` : ""}`, other: "אחרות",
-    mode: "מצב", temperature: "טמפרטורה", fanSpeed: "מאוורר", removeTime: "הסרת השעה", addTime: "+ הוספת שעה", save: "שמירה", cancel: "ביטול", back: "חזרה",
+    mode: "מצב", temperature: "טמפרטורה", fanSpeed: "מאוורר", asEach: "כרגיל", removeTime: "הסרת השעה", addTime: "+ הוספת שעה", save: "שמירה", cancel: "ביטול", back: "חזרה",
     remove: "מחיקת התזמון", sure: "למחוק את התזמון?", yesRemove: "כן, למחוק", keep: "לא", saved: "התזמון נשמר", removed: "התזמון נמחק", saving: "שומר…",
     wrong: { device: "צריך לבחור מכשיר", days: "צריך לבחור לפחות יום אחד", times: "חסרה שעה", close: "בין שתי שעות צריכות להיות לפחות 2 דקות", name: "כבר יש תזמון בשם הזה" },
     nowSave: "השעה עכשיו היא אחת השעות של התזמון, ולכן הוא יפעל מיד עם השמירה.", nowOn: "השעה עכשיו היא אחת השעות של התזמון, ולכן הוא יפעל מיד עם ההדלקה.",
     act: "לשמור ולהפעיל עכשיו", turnOnNow: "להדליק ולהפעיל עכשיו", fromTomorrow: "להתחיל ממחר", startToday: "להתחיל כבר היום",
-    readOnly: "בתזמון הזה יש משהו שהדף לא יודע לערוך. אפשר לשנות אותו בכרטיס של Scheduler.", left: (n) => `נשאר תזמון שצריך למחוק ביד: ${n}`,
+    readOnly: "בתזמון הזה יש משהו שהדף לא יודע לערוך. אפשר לשנות אותו בכרטיס של Scheduler.", onceOnly: "תזמון לפעם אחת. הוא נמחק לבד אחרי שיפעל. כדי לשנות אותו מוחקים, ואומרים אחר.",
+    left: (n) => `נשאר תזמון שצריך למחוק ביד: ${n}`,
   },
   en: {
     title: "Timings", tabs: { week: "All week", shabbat: "Shabbat", holiday: "Holidays" }, todayIs: "Today is", byCalendar: (kind) => `By the calendar: ${kind}`,
@@ -33,12 +34,13 @@ const TEXT = withLive({
     newOne: "New schedule", edit: "Change a schedule", device: "Device", pickDevice: "Pick a device", name: "Name", days: "When",
     byWeek: "By day of the week", byKind: "Shabbat and holidays", skipHoly: "Not on Shabbat and holidays", times: "Times", action: "Action", base: "By", fixed: "A fixed time", time: "Time",
     minutes: "Minutes", side: "Before or after", before: "before", after: "after", settings: "AC settings", own: (what) => `As usual${what ? ` (${what})` : ""}`, other: "Others",
-    mode: "Mode", temperature: "Temperature", fanSpeed: "Fan", removeTime: "Remove this time", addTime: "+ Add a time", save: "Save", cancel: "Cancel", back: "Back",
+    mode: "Mode", temperature: "Temperature", fanSpeed: "Fan", asEach: "As usual", removeTime: "Remove this time", addTime: "+ Add a time", save: "Save", cancel: "Cancel", back: "Back",
     remove: "Delete this schedule", sure: "Delete this schedule?", yesRemove: "Yes, delete it", keep: "No", saved: "The schedule was saved", removed: "The schedule was deleted", saving: "Saving…",
     wrong: { device: "Pick a device", days: "Pick at least one day", times: "A time is missing", close: "Two times have to be at least 2 minutes apart", name: "There is already a schedule with this name" },
     nowSave: "It is now one of this schedule's times, so it will act as soon as it is saved.", nowOn: "It is now one of this schedule's times, so it will act as soon as it is on.",
     act: "Save, and act now", turnOnNow: "Turn on, and act now", fromTomorrow: "Start tomorrow", startToday: "Start today",
-    readOnly: "This schedule has something that this page can't change. Use the Scheduler's own card for it.", left: (n) => `A schedule was left that has to be deleted by hand: ${n}`,
+    readOnly: "This schedule has something that this page can't change. Use the Scheduler's own card for it.", onceOnly: "A timing for one time. It is deleted by itself after it ran. To change it, delete it and say another.",
+    left: (n) => `A schedule was left that has to be deleted by hand: ${n}`,
   },
 });
 
@@ -104,7 +106,7 @@ class Timings extends LivePage {
     }
     return [tabs, ...kinds.map((kind) => {
       const found = all.filter((x) => x.days?.mode === "kinds" && x.days.kinds.includes(kind));
-      const weekly = all.filter((x) => x.days?.mode === "week" && this.isOn(x.s) && runsOnKind(x.days, kind));
+      const weekly = all.filter((x) => x.days?.mode === "week" && this.isOn(x.s) && (onceOn(x.s) ? clock.special?.[onceOn(x.s)] === kind : runsOnKind(x.days, kind)));
       const section = this.section(t.dayKinds[kind], found.length ? rows(found) : [el("p", { className: "row soft", textContent: t.none })]);
       if (weekly.length) section.append(el("div", { className: "list others" }, el("p", { className: "row soft", textContent: t.alsoWeekly }), ...weekly.map((x) => this.schedule(x, clock, true))));
       return section;
@@ -138,13 +140,13 @@ class Timings extends LivePage {
     open.append(icon, texts);
     const gone = !this._hass.states[s.entity_id] || this._hass.states[s.entity_id].state === "unavailable";
     item.append(open, this.toggle(`on-${id}`, t.onOff(s.name), on, () => this.turn(s, !on), { disabled: gone, busy: this.working.has(id) }),
-      el("div", { className: "more" }, ...this.problem(id), ...(this.asking === id ? [this.question(t.nowOn, t.turnOnNow, () => this.turn(s, true, "now"), () => this.turn(s, true, "tomorrow"))] : [])));
+      el("div", { className: "more" }, ...this.problem(id), ...(this.asking === id ? [this.question(t.nowOn, t.turnOnNow, () => this.turn(s, true, "now"), onceOn(s) ? null : () => this.turn(s, true, "tomorrow"))] : [])));
     return item;
   }
 
   slotText(slot) {
-    const { service = "", service_data: data = {} } = slot.actions[0] || {}, settings = data?.mode && this.t.modes[data.mode] ? ` (${this.settingsText(data)})` : "";
-    return `${this.t.does(!turnsOff(slot), service.startsWith("cover."))} ${this.startText(slot.start)}${settings}`;
+    const { service = "", service_data: data = {} } = slot.actions[0] || {}, settings = this.settingsText(data || {});
+    return `${this.t.does(!turnsOff(slot), service.startsWith("cover."))} ${this.startText(slot.start)}${settings && ` (${settings})`}`;
   }
 
   bar(s, sun) {
@@ -168,7 +170,7 @@ class Timings extends LivePage {
 
   question(text, now, onNow, onTomorrow) {
     const t = this.t, box = el("div", { className: "question" }, el("p", { textContent: text }),
-      el("div", { className: "line" }, this.button("ask-tomorrow", t.fromTomorrow, onTomorrow, { main: true }), this.button("ask-now", now, onNow), this.button("ask-back", t.back, () => { this.asking = null; this.draw(); })));
+      el("div", { className: "line" }, ...(onTomorrow ? [this.button("ask-tomorrow", t.fromTomorrow, onTomorrow, { main: true })] : []), this.button("ask-now", now, onNow), this.button("ask-back", t.back, () => { this.asking = null; this.draw(); })));
     box.setAttribute("role", "alert");
     return box;
   }
@@ -210,7 +212,8 @@ class Timings extends LivePage {
     const t = this.t, { form } = this, title = el("h2", { className: "step", textContent: form.was ? t.edit : t.newOne, tabIndex: -1 });
     if (form.readOnly) {
       const { was } = form;
-      return [title, el("p", { textContent: was.name }), el("p", { className: "soft", textContent: was.timeslots.map((x) => this.slotText(x)).join(" · ") }), el("p", { textContent: t.readOnly }), this.button("cancel", t.back, () => this.close())];
+      return [title, el("p", { textContent: was.name }), el("p", { className: "soft", textContent: was.timeslots.map((x) => this.slotText(x)).join(" · ") }), el("p", { textContent: onceOn(was) ? t.onceOnly : t.readOnly }),
+        ...(onceOn(was) ? [this.end()] : [this.button("cancel", t.back, () => this.close())])];
     }
     const { days, times } = form, set = (change) => () => { change(); this.draw(); };
     const flip = (list, x, all) => all.filter((y) => (y === x ? !list.includes(x) : list.includes(y)));
@@ -272,18 +275,18 @@ class Timings extends LivePage {
     const shown = [this.choice(`settings-${n}`, t.settings, [["own", t.own(own && this.settingsText(own))], ["other", now && !can ? this.settingsText(now) : t.other]], now ? "other" : "own",
       (v) => { if (v === "own") delete time.settings; else if (can) pick(own || {}); })];
     if (now && can) {
-      const has = can[now.mode] || Object.values(can)[0];
+      const has = can[now.mode] || Object.values(can)[0], open = (value, choices) => (value === undefined ? [["", t.asEach], ...choices] : choices);   // one that was spoken for a group
       shown.push(el("div", { className: "fields" },
-        this.choice(`mode-${n}`, t.mode, Object.keys(can).map((m) => [m, t.modes[m]]), now.mode, (mode) => pick({ mode })),
-        ...(has.temperatures.length ? [this.choice(`degrees-${n}`, t.temperature, has.temperatures.map((x) => [String(x), t.degrees(x)]), String(now.temperature), (v) => pick({ temperature: +v }))] : []),
-        this.choice(`fan-${n}`, t.fanSpeed, has.fans.map((f) => [f, t.fans[f]]), now.fan, (fan) => pick({ fan }))));
+        this.choice(`mode-${n}`, t.mode, open(now.mode, Object.keys(can).map((m) => [m, t.modes[m]])), now.mode ?? "", (mode) => pick({ mode })),
+        ...(has.temperatures.length ? [this.choice(`degrees-${n}`, t.temperature, open(now.temperature, has.temperatures.map((x) => [String(x), t.degrees(x)])), String(now.temperature ?? ""), (v) => pick({ temperature: +v }))] : []),
+        this.choice(`fan-${n}`, t.fanSpeed, open(now.fan, has.fans.map((f) => [f, t.fans[f]])), now.fan ?? "", (fan) => pick({ fan }))));
     }
     return shown;
   }
 
   // What was typed so far says whether it can be saved, so this part follows the typing
   end() {
-    const t = this.t, { form } = this, bad = this.wrong(), busy = this.working.has("save"), last = el("div", { className: "save" });
+    const t = this.t, { form } = this, bad = form.readOnly ? null : this.wrong(), busy = this.working.has("save"), last = el("div", { className: "save" });
     last.dataset.part = "end";
     last.append(...(bad ? [el("p", { className: "soft", textContent: t.wrong[bad] })] : []), ...this.problem("save"));
     if (this.asking === "save" && !bad) {
@@ -295,7 +298,8 @@ class Timings extends LivePage {
         this.button("remove-yes", t.yesRemove, () => this.drop()), this.button("remove-no", t.keep, () => { this.removing = false; this.draw(); }, { main: true })));
       return last;
     }
-    last.append(el("div", { className: "ends" }, this.button("save", busy ? t.saving : t.save, () => this.save(), { main: true, disabled: !!bad, busy }), this.button("cancel", t.cancel, () => { if (!busy) this.close(); })));
+    if (form.readOnly) last.append(this.button("cancel", t.back, () => { if (!busy) this.close(); }));
+    else last.append(el("div", { className: "ends" }, this.button("save", busy ? t.saving : t.save, () => this.save(), { main: true, disabled: !!bad, busy }), this.button("cancel", t.cancel, () => { if (!busy) this.close(); })));
     if (form.was) last.append(this.button("remove", t.remove, () => { if (!busy) { this.removing = true; this.draw(); } }));
     return last;
   }

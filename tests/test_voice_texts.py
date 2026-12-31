@@ -3,12 +3,14 @@
 import os
 import sys
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace as Some
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import voice as V  # noqa: E402
 
-T = V.TEXTS
+T, At, WEEK = V.TEXTS, V.TIMING.At, V.TIMING.WEEK
+THURSDAY = date(2026, 12, 31)
 LAMP, AC, HEATER = ("light", "מנורה"), ("ac", "מזגן מרתף"), ("boiler", "דוד")
 
 
@@ -50,9 +52,68 @@ class Asking(unittest.TestCase):
                 self.assertTrue(T.ask(hebrew, needs, "on", []).endswith(("?", ".")))
 
 
+def timing(at, off=None, days=(), verb="on", **more):
+    """at, off: minutes of the day, or (what the sun does, minutes)"""
+    times = [(first, At(*t) if isinstance(t, tuple) else At("clock", t)) for first, t in ((True, at), (False, off)) if t is not None]
+    return V.PLAN.Plan(verb, tuple(times), tuple(days), **more)
+
+
+class Timings(unittest.TestCase):
+    def test_it_is_read_back_whole(self):
+        once, tomorrow = {"once": THURSDAY}, THURSDAY + timedelta(1)
+        for made, settings, hebrew, english in (
+                (timing(1080, **once), {}, "מנורה: להדליק פעם אחת, היום ב-18:00. לשמור?", "מנורה: turn on once, today at 18:00. Save it?"),
+                (timing(1080, 1200, **once), {}, "מנורה: להדליק פעם אחת, היום ב-18:00, ולכבות ב-20:00. לשמור?",
+                 "מנורה: turn on once, today at 18:00, and off at 20:00. Save it?"),
+                (timing(360, 420, WEEK), {}, "מנורה: להדליק כל יום ב-06:00 ולכבות ב-07:00. לשמור?", "מנורה: turn on every day at 06:00 and off at 07:00. Save it?"),
+                (timing(("sunset", -30), None, ["shabbat_eve"]), {}, "מנורה: להדליק בכל ערב שבת 30 דקות לפני השקיעה. לשמור?",
+                 "מנורה: turn on every Shabbat eve 30 minutes before sunset. Save it?"),
+                (timing(("sunset", 0), ("sunrise", 0), WEEK, overnight=True), {}, "מנורה: להדליק כל יום בשקיעה ולכבות בזריחה (למחרת). לשמור?",
+                 "מנורה: turn on every day at sunset and off at sunrise (the next day). Save it?"),
+                (timing(1080, None, WEEK[:5], not_holy=True), {"mode": "heat", "temperature": 24},
+                 "מנורה: להדליק (24°, חימום) כל שבוע בימים ראשון עד חמישי ב-18:00, לא בשבת ובחג. לשמור?",
+                 "מנורה: turn on (24°, heating) every week from Sunday to Thursday at 18:00, not on Shabbat and holidays. Save it?"),
+                (timing(1080, None, ["mon"], by_itself=150, cut=True), {},
+                 "מנורה: להדליק כל יום שני ב-18:00. הוא נכבה לבד אחרי שעתיים וחצי, כי זה הכי הרבה שהוגדר לו. לשמור?",
+                 "מנורה: turn on every Monday at 18:00. It turns itself off after 2 and a half hours, the longest it is set to. Save it?"),
+                (timing(846, None, WEEK, start=tomorrow), {}, "מנורה: להדליק כל יום ב-14:06. מתחיל מחר. לשמור?",
+                 "מנורה: turn on every day at 14:06. It starts tomorrow. Save it?")):
+            with self.subTest(english):
+                self.assertEqual([T.read_back(h, "מנורה", made, settings, THURSDAY) for h in (True, False)], [hebrew, english])
+
+    def test_what_is_missing(self):
+        for needs, minutes, hebrew, english in (("hour", 0, "באיזו שעה?", "At what time?"), ("often", 0, "רק פעם אחת, או כל שבוע?", "Just once, or every week?"),
+                                                ("half", 420, "בבוקר או בערב? 07:00 או 19:00?", "In the morning or in the evening? 07:00 or 19:00?"),
+                                                ("half", 135, "בלילה או בצהריים? 02:15 או 14:15?", "At night or in the afternoon? 02:15 or 14:15?"),
+                                                ("half", 720, "בצהריים או בחצות? 12:00 או 00:00?", "At noon or at midnight? 12:00 or 00:00?")):
+            with self.subTest(english):
+                self.assertEqual([T.ask_when(h, needs, Some(at=At("clock", minutes))) for h in (True, False)], [hebrew, english])
+
+    def test_its_name(self):
+        """As the timings page suggests one, and never one that there is"""
+        for made, taken, hebrew, english in ((timing(1080, once=THURSDAY), [], "A · פעם אחת 31/12", "A · once 31/12"),
+                                             (timing(1080, days=WEEK[:5]), [], "A · א׳–ה׳", "A · Sun–Thu"),
+                                             (timing(1080, days=["sun", "mon", "wed"]), [], "A · א׳, ב׳, ד׳", "A · Sun, Mon, Wed"),
+                                             (timing(1080, days=["shabbat_eve", "holiday_eve"]), [], "A · ערב שבת, ערב חג", "A · Shabbat eve, Holiday eve"),
+                                             (timing(1080, days=WEEK), ["A · כל יום", "A · Every day"], "A · כל יום 18:00", "A · Every day 18:00"),
+                                             (timing(("sunset", 0), days=WEEK), ["A · כל יום", "A · Every day"], "A · כל יום (2)", "A · Every day (2)")):
+            with self.subTest(english):
+                self.assertEqual([T.title(h, "A", made, set(taken)) for h in (True, False)], [hebrew, english])
+        self.assertLessEqual(len(T.title(True, "א" * 100, timing(1080, days=WEEK), set())), 80)
+
+    def test_it_was_saved(self):
+        self.assertEqual(T.saved(False, None, THURSDAY), "Saved. It is on the timings page, and can be changed there.")
+        self.assertEqual(T.saved(True, THURSDAY + timedelta(1), THURSDAY), "נשמר. מתחיל מחר. אפשר לראות ולשנות בדף התזמונים.")
+
+    def test_a_day_with_its_date(self):
+        for days, hebrew, english in ((0, "היום", "today"), (1, "מחר", "tomorrow"), (2, "בשבת 2/1", "on Saturday 2/1"), (3, "ביום ראשון 3/1", "on Sunday 3/1")):
+            with self.subTest(english):
+                self.assertEqual([T.day(h, THURSDAY + timedelta(days), THURSDAY, dated=True) for h in (True, False)], [hebrew, english])
+
+
 class Telling(unittest.TestCase):
     def test_every_reason_has_words(self):
-        for why in ("dropped", "one", "not", "except", "later", "not_so", "only_boiler", "not_understood", "unclear", "degrees", "not_there"):
+        for why in (*T.SAID, "not_understood", "unclear"):
             for hebrew in (True, False):
                 self.assertTrue(T.refuse(hebrew, why, "23"))
         self.assertEqual(T.refuse(True, "not_understood"), "לא הבנתי. לא עשיתי כלום.")

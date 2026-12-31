@@ -65,7 +65,7 @@ class Guard:
             self.saved["run"] = run
             self.care.save()
         wanted, warnings = timings.wanted(self.hass, self.entry, now)
-        # A schedule for one time only is turned off after it ran, and then nothing says any more that it ran
+        # One that asks something else can be turned off or deleted after it ran, and then nothing says any more that it ran
         alone = {w["entity_id"] for w in warnings if w["code"] == "not_understood"} | set(self.saved["alone"])
         if alone != set(self.saved["alone"]):
             self.saved["alone"] = sorted(alone)

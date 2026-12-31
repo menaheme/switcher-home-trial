@@ -105,6 +105,9 @@ export function daysOf(s, ids) {
   return weekdays.length === 7 ? { mode: "kinds", kinds: found.kinds } : null;
 }
 
+/** The day of a schedule that runs on one day only, as one that was spoken (voice_plan.py), or null */
+export const onceOn = (s) => (s.repeat_type === "single" && s.start_date && s.start_date === s.end_date ? s.start_date : null);
+
 /** Whether it also runs on such a day: undefined when it depends on something else */
 export function runsOnKind(days, kind) {
   if (!days) return undefined;

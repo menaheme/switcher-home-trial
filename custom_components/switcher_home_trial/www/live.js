@@ -4,7 +4,7 @@
 import { dayEntities, nameOf } from "./discover.js";
 import { GONE, Page, el } from "./page.js";
 import { listAll } from "./schedules.js";
-import { SPECIAL, daysBetween, daysOf, nextRun, nowAt, readTime, sunOf } from "./timing-model.js";
+import { SPECIAL, daysBetween, daysOf, nextRun, nowAt, onceOn, readTime, sunOf } from "./timing-model.js";
 
 const HOME = "switcher_home_trial/home";
 export const FANS = ["auto", "low", "medium", "high"];
@@ -12,13 +12,13 @@ export const FANS = ["auto", "low", "medium", "high"];
 export const LIVE = {
   he: {
     fans: { auto: "אוטומטי", low: "נמוך", medium: "בינוני", high: "גבוה" }, fan: "מאוורר", degrees: (n) => `${n}°`,
-    weekdays: { sun: "א׳", mon: "ב׳", tue: "ג׳", wed: "ד׳", thu: "ה׳", fri: "ו׳", sat: "ש׳" }, daily: "כל יום", notHoly: "לא בשבת וחג", withCondition: "עם תנאי",
+    weekdays: { sun: "א׳", mon: "ב׳", tue: "ג׳", wed: "ד׳", thu: "ה׳", fri: "ו׳", sat: "ש׳" }, daily: "כל יום", notHoly: "לא בשבת וחג", once: (day) => `פעם אחת: ${day}`, withCondition: "עם תנאי",
     about: "בערך ", at: (day, time) => `${day} ב-${time}`, next: (when) => `הבא: ${when}`, noNext: "אין הפעלה קרובה", isOff: "התזמון כבוי",
     sun: { sunrise: "זריחה", sunset: "שקיעה" }, noScheduler: "כדי לתזמן צריך להתקין את התוסף Scheduler.",
   },
   en: {
     fans: { auto: "automatic", low: "low", medium: "medium", high: "high" }, fan: "fan", degrees: (n) => `${n}°`,
-    weekdays: { sun: "Sun", mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat" }, daily: "Every day", notHoly: "not on Shabbat and holidays", withCondition: "With a condition",
+    weekdays: { sun: "Sun", mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat" }, daily: "Every day", notHoly: "not on Shabbat and holidays", once: (day) => `Once: ${day}`, withCondition: "With a condition",
     about: "about ", at: (day, time) => `${day} at ${time}`, next: (when) => `Next: ${when}`, noNext: "Nothing coming up", isOff: "This schedule is off",
     sun: { sunrise: "Sunrise", sunset: "Sunset" }, noScheduler: "Schedules need the Scheduler integration to be installed.",
   },
@@ -181,10 +181,11 @@ export class LivePage extends Page {
     return next ? t.next(t.at(this.dayText(next.day), `${next.about ? t.about : ""}${this.timeText(next.minutes)}`)) : t.noNext;
   }
 
-  /** "Every day", "Sun–Thu, not on Shabbat and holidays", "Shabbat" */
+  /** "Every day", "Sun–Thu, not on Shabbat and holidays", "Shabbat", "Once: tomorrow" */
   daysText(s) {
     const t = this.t, days = daysOf(s, this.ids);
     if (!days) return t.withCondition;
+    if (onceOn(s)) return t.once(this.dayText(onceOn(s)));
     if (days.mode === "kinds") return days.kinds.map((k) => t.dayKinds[k]).join(", ");
     return [this.weekText(days.weekdays), days.notHoly && t.notHoly].filter(Boolean).join(", ");
   }

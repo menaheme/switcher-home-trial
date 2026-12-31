@@ -948,12 +948,66 @@ async def schedules(ha, acs):
     got = acs.received()[codes:]
     check("the AC turned on with the schedule's settings", ([remote for remote, _ in got], any(re.sub("^on_", "", key) == "ah22_f1" for _, keys in got for key in keys)), (["ELEC7001"], True))
     await acs.codes("and off", "switch.turn_off", acs.switch["ELEC7001"], {"ELEC7001": "off"})
+    await spoken_timings(ha, lights[0], zone, ids["day_type"])
     for s in await ha.ws(type="scheduler"):
         if s.get("schedule_id") != old["schedule_id"]:
             await ha.http("/api/scheduler/remove", {"schedule_id": s["schedule_id"]})
     await asyncio.sleep(1)
     check("the others are removed", [s.get("schedule_id") for s in await ha.ws(type="scheduler")], [old["schedule_id"]])
     return old["schedule_id"]
+
+
+async def spoken_timings(ha, light, zone, day_type):
+    """Saved only after a yes, and then run by the Scheduler. What sentences mean is tested without Home Assistant (test_voice_timing.py, test_voice_plan.py)."""
+    name = (await ha.state(light))["attributes"]["friendly_name"]
+
+    async def listed():
+        return {s["schedule_id"]: s for s in await ha.ws(type="scheduler") if s.get("schedule_id")}
+
+    async def asked(what, text, reply, who=ha):
+        """The schedules that were added, after this reply to what was read back"""
+        before, sent = await listed(), len(log())
+        said, question, talk = await say(who, text)
+        check(f"said: {what}: it is read back, as a question", (question, "לשמור?" in (said or "") or said), (True, True))
+        check(f"said: {what}: nothing is saved yet", await listed() == before)
+        answer, question, _ = await say(who, reply, talk)
+        await asyncio.sleep(2)
+        check(f"said: {what}: the reply ends it", question, False)
+        check(f"said: {what}: nothing is switched", log()[sent:], [])
+        return [s for i, s in (await listed()).items() if i not in before], answer
+
+    def slots(schedule):
+        return [(t["start"], [a["service"] for a in t["actions"]], [(c["entity_id"], c["value"]) for c in t.get("conditions") or []]) for t in schedule["timeslots"]]
+
+    made, answer = await asked("a timing, and then no", f"תדליק את {name} כל יום בשקיעה", "לא")
+    check("after a no nothing is saved", (made, answer), ([], "בסדר, לא עשיתי כלום."))
+
+    made, answer = await asked("every day from sunset to sunrise", f"תדליק את {name} כל יום מהשקיעה עד הזריחה", "כן")
+    check("the timing by the sun is saved", ([sorted(slots(s)) for s in made], "נשמר" in (answer or "") or answer),
+          ([[("sunrise+00:00:00", ["light.turn_off"], []), ("sunset+00:00:00", ["light.turn_on"], [])]], True))
+    for s in made:
+        state = await ha.state(s["entity_id"])
+        check("it is on, and the Scheduler knows when it is next", (state["state"], len(s["timestamps"]), all(s["timestamps"])), ("on", 2, True))
+
+    made, _ = await asked("half an hour before sunset on Shabbat eves", f"תדליק את {name} כל ערב שבת חצי שעה לפני השקיעה", "כן")
+    check("the one for Shabbat eves is saved", [slots(s) for s in made], [[("sunset-00:30:00", ["light.turn_on"], [(day_type, "shabbat_eve")])]])
+
+    reader, before = await someone(ha, "timing reader", "system-read-only"), await listed()
+    said, question, _ = await say(reader, f"תדליק את {name} כל יום בשקיעה")
+    check("said: a timing, by someone who may only look", (question, "לא הצלחתי" in (said or "") or said, await listed() == before), (False, True, True))
+
+    sent = len(log())
+    made, _ = await asked("once, in two minutes", f"תכבה את {name} בעוד 2 דקות", "כן")
+    at = datetime.combine(datetime.now(zone).date(), datetime.strptime(made[0]["timeslots"][0]["start"], "%H:%M:%S").time(), zone) if made else None
+    check("the one for once is saved, for today", [(s["repeat_type"], s["start_date"] == s["end_date"] == str(at.date())) for s in made], [("single", True)])
+    if made:
+        await asyncio.sleep(max(0, (at - datetime.now(zone)).total_seconds()) + 8)
+        check("it ran, once", [(e["id"], e["value"]) for e in log()[sent:] if e["what"] == "command"], [("fa0006", "00")])
+
+        async def gone():
+            return made[0]["schedule_id"] not in await listed()
+
+        check("and then the Scheduler deletes it", bool(await until("the one for once to go", gone, 120)))
 
 
 async def back_after_a_restart(ha, schedule_id):

@@ -221,16 +221,20 @@ class AcSwitch(SwitcherSwitch):
     def _preset(self, **asked):
         return ac_settings.preset(self.remote, self.setting, self.entry.options.get(CONF_SEASON, ac_settings.COOL), **asked)
 
+    def sends(self, **asked):
+        """What turning it on with these sends now. The temperature is None in a mode that has none."""
+        preset = self._preset(**asked)
+        return {"mode": preset.mode.name.lower(), "temperature": preset.temperature if preset.mode in ac_commands.TEMPERATURE_MODES else None,
+                "fan": preset.fan.name.lower()}
+
     @property
     def extra_state_attributes(self):
         """What turning it on sends now."""
         try:
-            preset = self._preset()
+            sends = self.sends()
         except ac_settings.NotPossible:   # it can't do this season
-            return {"on_mode": None, "on_temperature": None, "on_fan": None}
-        has_temperature = preset.mode in ac_commands.TEMPERATURE_MODES
-        return {"on_mode": preset.mode.name.lower(), "on_temperature": preset.temperature if has_temperature else None,
-                "on_fan": preset.fan.name.lower()}
+            sends = dict.fromkeys(("mode", "temperature", "fan"))
+        return {f"on_{name}": value for name, value in sends.items()}
 
     async def async_turn_on(self, **kwargs):
         await self.async_turn_on_with()

@@ -17,7 +17,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import guard_steps
+from . import guard_steps, timings
 from .alerts import Alerts, dismiss_all
 from .const import (
     CONF_GUARD, CONF_PHONES, CONF_UPDATES, DOMAIN, GUARD_CHOICES, SIGNAL_GUARD, SIGNAL_UPDATES, UPDATES_CHOICES)
@@ -62,6 +62,7 @@ class Care:
 
     async def async_load(self):
         self.saved = await self._store.async_load() or {}
+        self.once = timings.Once(self)
         self.guard, self.alerts, self.updates, self.watches = Guard(self), Alerts(self), Updates(self), Watches(self)
 
     @callback
@@ -96,7 +97,7 @@ class Care:
     @callback
     def _tick(self, _now):
         now = dt_util.utcnow()
-        for name in ("guard", "watches", "alerts", "updates"):
+        for name in ("once", "guard", "watches", "alerts", "updates"):
             if name not in self._busy and (now - self._began >= SETTLES or name not in WAIT_FOR_START):
                 self.entry.async_create_background_task(self.hass, self._run(name, now), f"{DOMAIN} {name}")
 

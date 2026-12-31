@@ -4,10 +4,13 @@ Scheduler component (fake_ha.js)."""
 import os
 import sys
 import unittest
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import browser  # noqa: E402
 import homes  # noqa: E402
+import voice  # noqa: E402
 
 PAGE = "switcher-home-trial-timings"
 DAY = "sensor.day_type"
@@ -104,6 +107,35 @@ class Model(browser.PageTest):
                 self.assertEqual(self.next(s), want)
         self.assertEqual(self.next(schedule(slot("11:00:00", **shabbat)), special=None), "unknown")   # while the days aren't known
         self.assertEqual(self.next(schedule(slot("11:00:00")), special=None), ("2027-03-06", 660))
+
+    def test_the_next_run_of_one_that_runs_once(self):
+        once = schedule(slot("20:00:00"), repeat_type="single", start_date="2027-03-08", end_date="2027-03-08", next_entries=[0], timestamps=["2027-03-08T20:00:00+02:00"])
+        self.assertEqual(self.next(once), ("2027-03-08", 1200))
+        self.assertIsNone(self.next({**once, "next_entries": [], "timestamps": []}))    # over
+        self.assertEqual([self.ask("onceOn", s) for s in (once, {**once, "end_date": None}, {**once, "repeat_type": "repeat"})], ["2027-03-08", None, None])
+
+    def test_a_spoken_one_is_as_this_page_writes_it(self):
+        """voice_plan.py makes the schedule of a sentence. The form shows it, and saves the same."""
+        home, now = voice.home_of(homes.big("en")), datetime(2027, 3, 6, 10, tzinfo=ZoneInfo("Asia/Jerusalem"))
+        sun = lambda which, day: datetime(day.year, day.month, day.day, tzinfo=now.tzinfo) + timedelta(minutes=SUN[which])   # noqa: E731
+        for text in ("turn on the cellar light every day at 07:00", "turn on the boiler every day at 06:00 for an hour",
+                     "turn on the cellar light Sunday to Thursday from 18:00 to 23:55", "turn on the cellar light every day from 18:00 to 18:05",
+                     "turn on the cellar light every day half an hour before sunset until 23:00", "turn on the cellar light every day at sunset until 21:00",
+                     "turn on the cellar light every day from sunset to sunrise", "turn on the cellar light every day from 22:00 to 01:00",
+                     "turn on the cellar light every day at sunset for 2 hours", "turn on the cellar light every day at 10:01",
+                     "turn off the cellar light every Shabbat at 00:00", "turn on the cellar light on Shabbat eve every week an hour before sunset",
+                     "turn on the cellar light every day except on Shabbat and holidays at 07:00", "close the shutter every day at sunset",
+                     "set the cellar AC to heat 24 degrees every day at 19:00", "turn off the cellar AC every day at 23:00"):
+            with self.subTest(text):
+                kept = voice.TIMING.understand(text, home).kept
+                made = voice.PLAN.plan(kept.do, kept.when, now, sun, 150)
+                spoken = voice.PLAN.schedule(made, kept.do.things[0].entity, "A", kept.do.settings, DAY, now, sun)
+                again = self.ask("write", self.ask("read", spoken, IDS, "2027-03-06"), IDS, SUN)
+                as_sent = lambda t: (t["start"], t.get("stop"), t.get("conditions", []), t.get("condition_type"),   # noqa: E731
+                                     [(a["service"], a["entity_id"], a.get("service_data", {})) for a in t["actions"]])
+                self.assertEqual([as_sent({**t, "conditions": [{k: v for k, v in c.items() if k != "attribute"} for c in t["conditions"]]}) for t in spoken["timeslots"]],
+                                 [as_sent(t) for t in again["slots"]])
+                self.assertEqual((again["name"], again["weekdays"], again.get("start_date")), ("A", spoken["weekdays"], spoken["start_date"]))
 
     def test_the_bar(self):
         off = "light.turn_off"
@@ -394,6 +426,48 @@ class Page(browser.PageTest):
         self.assertEqual(self.at("save").count(), 0)
         self.at("cancel").click()
         self.assertEqual(self.js("tag => document.querySelector(tag).shadowRoot.activeElement?.dataset.id", PAGE), "edit-000001")
+
+    def once(self, day, *slots, **more):
+        return {"name": f"Once {day}", "repeat_type": "single", "start_date": day, "end_date": day, "timeslots": list(slots), **more}
+
+    def test_one_that_runs_once(self):
+        """A spoken one: it can be looked at, turned off and deleted here"""
+        for language, texts in (("en", ("Once: Tomorrow", "Next: Tomorrow at 20:00", "deleted by itself")), ("he", ("פעם אחת: מחר", "הבא: מחר ב-20:00", "נמחק לבד"))):
+            with self.subTest(language):
+                self.show(homes.one_light(language), self.once("2027-03-07", slot("20:00:00"), next_entries=[0], timestamps=["2027-03-07T20:00:00+02:00"]))
+                row = self.row("s-000001").inner_text()
+                for text in texts[:2]:
+                    self.assertIn(text, row)
+                self.shot(f"timings-once-{language}")
+                self.at("edit-000001").click()
+                self.assertEqual(self.page.locator(PAGE).get_by_text(texts[2]).count(), 1)
+                self.assertEqual((self.at("save").count(), self.at("cancel").count()), (0, 1))
+                self.shot(f"timings-once-open-{language}")
+                self.at("remove").click()
+                self.at("remove-yes").click()
+                self.until(lambda: self.at("add").count())
+                self.assertEqual(self.kept(), [])
+
+    def test_one_that_runs_once_is_listed_under_its_own_day(self):
+        self.show(homes.one_light("en"), self.once("2027-03-12", slot("20:00:00")), self.once("2027-03-08", slot("20:00:00")))
+        self.assertEqual(self.rows(), ["s-000002", "s-000001"])
+        self.at("tab-shabbat").click()
+        self.assertEqual(self.rows(), ["also-000001"])
+
+    def test_turning_one_on_in_the_only_time_it_has(self):
+        """It can't start tomorrow"""
+        self.show(homes.one_light("en"), self.once("2027-03-06", slot("10:00:00"), enabled=False))
+        self.at("on-000001").click()
+        self.assertEqual([self.at(f"ask-{x}").count() for x in ("now", "tomorrow", "back")], [1, 0, 1])
+
+    def test_a_group_whose_acs_differ_in_what_was_not_said(self):
+        """Only the degrees were spoken: the rest is as each AC is set"""
+        self.show(homes.big("en"), {"name": "Upper", "timeslots": [slot("19:00:00", "switcher_home_trial.turn_on_with", "switch.upper_acs", temperature=22)]})
+        self.assertIn("(22°)", self.row("s-000001").inner_text())
+        self.at("edit-000001").click()
+        self.assertEqual([self.at(f"{x}-0").input_value() for x in ("mode", "degrees", "fan")], ["", "22", ""])
+        made, = self.saved()
+        self.assertEqual(made["timeslots"][0]["actions"], [act("switcher_home_trial.turn_on_with", "switch.upper_acs", temperature=22)])
 
     def test_when_saving_fails_the_form_stays(self):
         self.show(homes.one_light("en"), {"name": "A", "timeslots": [slot("07:00:00")]})

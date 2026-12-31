@@ -21,6 +21,7 @@ SPECIAL = frozenset(day_kinds.KINDS) - {day_kinds.REGULAR}
 WEEK = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")   # as date.weekday() counts
 SWITCHING = {f"{domain}.turn_{to}": to == "on" for domain in ("light", "switch", "homeassistant") for to in ("on", "off")}
 WITH_SETTINGS = f"{DOMAIN}.{SERVICE_TURN_ON_WITH}"
+KEPT = ("schedule_id", "name", "enabled", "weekdays", "start_date", "end_date", "repeat_type", "timeslots")   # of one for one day only
 TIME = re.compile(r"(?:(sunrise|sunset)([+-]))?(\d\d?):(\d\d?)(?::(\d\d?))?")   # the Scheduler keeps "7:00" as it was written
 
 
@@ -170,6 +171,25 @@ def _read(schedules, ids, devices_of):
     return slots, puzzling
 
 
+def _for_once(schedule):
+    """On one day, which it says. Without that day nothing tells whether it has run."""
+    return schedule.get("repeat_type") == "single" and bool(schedule.get("start_date")) and schedule["start_date"] == schedule.get("end_date")
+
+
+def once(seen, now, zone, sun, schedules):
+    """{ID: schedule} of those for one day only: the listed ones, and those of `seen` that are gone, with only the times that they
+    had run. The Scheduler deletes such a schedule after its last time, and then nothing else says that it ran."""
+    listed = {s["schedule_id"]: s for s in schedules}
+    found = {i: {key: s.get(key) for key in KEPT} for i, s in listed.items() if s.get("enabled") and _for_once(s)}
+    first = str(now.astimezone(zone).date() - LONGEST_RUN * day_kinds.DAY)
+    for i, s in seen.items():
+        if i not in listed and s["start_date"] >= first:
+            ran = [t for t in s["timeslots"] if TIME.fullmatch(t["start"]) and _at(t["start"], date.fromisoformat(s["start_date"]), zone, sun) <= now]
+            if ran:
+                found[i] = {**s, "timeslots": ran}
+    return found
+
+
 def _name(schedule):
     return schedule.get("name") or schedule.get("entity_id") or schedule["schedule_id"]
 
@@ -181,7 +201,7 @@ def entities_of(action):
 
 def _understood(schedule, slot, action, ids):
     """(start, the kinds of day it runs on, whether it turns on, the settings it sends)"""
-    if schedule.get("repeat_type") != "repeat" or slot.get("track_conditions") or not set(schedule["weekdays"]) <= {"daily", *WEEK}:
+    if not (schedule.get("repeat_type") == "repeat" or _for_once(schedule)) or slot.get("track_conditions") or not set(schedule["weekdays"]) <= {"daily", *WEEK}:
         raise NotUnderstood
     if not TIME.fullmatch(slot["start"]):
         raise NotUnderstood

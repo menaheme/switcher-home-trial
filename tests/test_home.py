@@ -349,7 +349,7 @@ class Home(browser.PageTest):
                     lines = self.sheet.locator("p").last.inner_text().split('"')[1::2]
                     self.assertGreaterEqual(len(lines), 2)
                     for line in lines:
-                        self.assertIn(voice.shown(voice.RULES.understand(line, voice.home_of(home))).split()[0], ("on", "list", "when"), line)
+                        self.assertIn(voice.shown(voice.TIMING.understand(line, voice.home_of(home))).split()[0], ("on", "list", "when", "yes:"), line)
 
     def test_an_answer_that_does_not_come_is_not_asked_for_again(self):
         self.show(homes.big("en"), answers=[None])

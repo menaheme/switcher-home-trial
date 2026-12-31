@@ -5,6 +5,7 @@ that is needed, and local times. No Home Assistant here; conversation.py asks, a
 import re
 
 from .voice_rules import AC, BOILER, CLOSE, COVER, LIGHT, MOST_CHOICES, OFF, ON, OPEN, PLUG, STOP
+from .voice_timing import CLOCK, HOLIDAY, HOLIDAY_EVE, KINDS, SHABBAT, SHABBAT_EVE, SUNRISE, SUNSET, WEEK
 
 FAMILY = {   # (one, more than one)
     LIGHT: (("אור", "אורות"), ("light", "lights")), AC: (("מזגן", "מזגנים"), ("AC", "ACs")), BOILER: (("דוד", "דודים"), ("boiler", "boilers")),
@@ -29,11 +30,33 @@ SAID = {
     "not": ("לא עשיתי כלום. אפשר לומר מה כן לעשות.", "Nothing was done. Say what to do, not what not to do."),
     "one": ("אפשר דבר אחד בכל פעם. לא עשיתי כלום.", "One thing at a time, please. Nothing was done."),
     "except": ("אני לא יודע לעשות \"חוץ מ\". לא עשיתי כלום.", "I can't do \"except\". Nothing was done."),
-    "later": ("אני עושה רק דברים לעכשיו. תזמון אפשר לקבוע בדף התזמונים.", "I only do things now. A timing can be set on the timings page."),
+    "later": ("תזמון כזה אני לא יודע לקבוע. לא עשיתי כלום. אפשר בדף התזמונים.", "I can't set a timing like that. Nothing was done. The timings page can."),
     "not_there": ("לא מצאתי כזה שם.", "I didn't find one there."),
     "degrees": ("אפשר בין 16 ל-30 מעלות.", "It can be from 16 to 30 degrees."),
     "only_boiler": ("רק לדוד אפשר לומר לכמה זמן. לא עשיתי כלום.", "Only a boiler can be turned on for a length of time. Nothing was done."),
-    "not_so": ("את זה אי אפשר לעשות איתו. לא עשיתי כלום.", "That can't be done with it. Nothing was done.")}
+    "not_so": ("את זה אי אפשר לעשות איתו. לא עשיתי כלום.", "That can't be done with it. Nothing was done."),
+    # of a timing
+    "not_saved": ("לא הבנתי, אז לא שמרתי. אפשר לומר שוב את כל התזמון.", "I didn't understand, so nothing was saved. Please say the whole timing again."),
+    "until": ("הבנתי עד מתי, אבל לא ממתי. לא עשיתי כלום.", "I understood until when, but not from when. Nothing was done."),
+    "only_on": ("עד מתי אפשר לומר רק כשמדליקים. לא עשיתי כלום.", "Until when can be said only when turning on. Nothing was done."),
+    "one_device": ("תזמון הוא של מכשיר אחד או של קבוצה אחת. לא עשיתי כלום.", "A timing is for one device or one group. Nothing was done."),
+    "days": ("את הימים האלה אני לא יודע לתזמן. לא עשיתי כלום. אפשר בדף התזמונים.", "I can't set a timing for those days. Nothing was done. The timings page can."),
+    "night": ("אחרי חצות זה כבר היום הבא. אפשר לומר את היום הזה ואת השעה, למשל \"בשבת ב-01:00\". לא עשיתי כלום.",
+              "After midnight it is the next day already. Say that day and the hour, for example \"on Saturday at 01:00\". Nothing was done."),
+    "past": ("השעה הזאת כבר עברה. לא שמרתי כלום.", "That time has passed. Nothing was saved."),
+    "too_soon": ("זה עוד רגע, ואין זמן לשמור. אפשר לומר לעשות את זה עכשיו.", "That is in a moment, too soon to save. It can be done now instead."),
+    "close": ("בין ההדלקה לכיבוי צריכות להיות לפחות שתי דקות. לא שמרתי כלום.", "There must be at least two minutes between on and off. Nothing was saved."),
+    "too_long": ("אפשר עד 24 שעות. לא שמרתי כלום.", "It has to be less than 24 hours. Nothing was saved."),
+    "sun_far": ("זה רחוק מדי מהשקיעה או מהזריחה. אפשר לומר שעה. לא שמרתי כלום.", "That is too far from sunset or sunrise. Say an hour instead. Nothing was saved."),
+    "sun_moves": ("בחלק מהשנה הכיבוי יהיה לפני ההדלקה. לא שמרתי כלום.", "In a part of the year it would turn off before it turns on. Nothing was saved."),
+    "midnight": ("הכיבוי הוא כבר ביום הבא. אפשר לקבוע שני תזמונים, אחד להדלקה ואחד לכיבוי. לא שמרתי כלום.",
+                 "It would turn off on the next day. Two timings can do that, one to turn on and one to turn off. Nothing was saved."),
+    "save_failed": ("לא הצלחתי לשמור את התזמון.", "The timing could not be saved.")}
+SUN = {SUNSET: ("השקיעה", "sunset"), SUNRISE: ("הזריחה", "sunrise")}
+DAY = dict(zip(WEEK, (("ראשון", "Sunday"), ("שני", "Monday"), ("שלישי", "Tuesday"), ("רביעי", "Wednesday"), ("חמישי", "Thursday"), ("שישי", "Friday"),
+                      ("שבת", "Saturday"))))
+SHORT = dict(zip(WEEK, (("א׳", "Sun"), ("ב׳", "Mon"), ("ג׳", "Tue"), ("ד׳", "Wed"), ("ה׳", "Thu"), ("ו׳", "Fri"), ("ש׳", "Sat"))))   # as in live.js
+KIND = {SHABBAT_EVE: ("ערב שבת", "Shabbat eve"), SHABBAT: ("שבת", "Shabbat"), HOLIDAY_EVE: ("ערב חג", "holiday eve"), HOLIDAY: ("חג", "holiday")}
 
 
 def in_hebrew(text, language):
@@ -72,16 +95,19 @@ def _minutes(n, hebrew):
     return "an hour" if hours == 1 else f"{hours} hours"
 
 
+def _with(settings, hebrew):
+    """An AC's settings, in brackets"""
+    what = [f"{settings['temperature']}°" if "temperature" in settings else "", _in(MODE[settings["mode"]], hebrew) if "mode" in settings else "",
+            _in(FAN[settings["fan"]], hebrew) if "fan" in settings else ""]
+    return f" ({', '.join(w for w in what if w)})" if any(what) else ""
+
+
 def done(hebrew, verb, found, failed, settings=None, minutes=None, less=False):
     """found: [(family, name)] that were switched; failed: [(name, why)]; minutes: until a boiler turns itself off, `less`
     than was asked for"""
     said = []
     if found:
-        settings = settings or {}
-        what = [f"{settings['temperature']}°" if "temperature" in settings else "", _in(MODE[settings["mode"]], hebrew) if "mode" in settings else "",
-                _in(FAN[settings["fan"]], hebrew) if "fan" in settings else ""]
-        with_these = f" ({', '.join(w for w in what if w)})" if any(what) else ""
-        said.append(f"{_in(DONE[verb], hebrew)}: {_listed(found, hebrew)}{with_these}.")
+        said.append(f"{_in(DONE[verb], hebrew)}: {_listed(found, hebrew)}{_with(settings or {}, hebrew)}.")
     if found and minutes:
         long = _minutes(minutes, hebrew)
         if hebrew:
@@ -118,12 +144,126 @@ def ask(hebrew, needs, verb, found, rooms=()):
     return f"{do.capitalize() + ' what' if do else 'What should I do'}{f' ({where})' if where else ''}? For example the light or the AC."
 
 
+def ask_when(hebrew, needs, when):
+    """What is still missing of a timing"""
+    if needs == "hour":
+        return "באיזו שעה?" if hebrew else "At what time?"
+    if needs == "often":
+        return "רק פעם אחת, או כל שבוע?" if hebrew else "Just once, or every week?"
+    early = when.at.minutes % 720
+    both = [f"{m // 60:02}:{m % 60:02}" for m in (early, early + 720)]
+    if early < 60:
+        return f"בצהריים או בחצות? {both[1]} או {both[0]}?" if hebrew else f"At noon or at midnight? {both[1]} or {both[0]}?"
+    parts = ("בלילה או בצהריים", "At night or in the afternoon") if early < 300 else ("בבוקר או בערב", "In the morning or in the evening")
+    return f"{_in(parts, hebrew)}? {both[0]} {'או' if hebrew else 'or'} {both[1]}?"
+
+
+def _time(hebrew, when):
+    if when.base == CLOCK:
+        return f"{'ב-' if hebrew else 'at '}{when.minutes // 60:02}:{when.minutes % 60:02}"
+    sun = _in(SUN[when.base], hebrew)
+    if not when.minutes:
+        return f"ב{sun[1:]}" if hebrew else f"at {sun}"
+    side = ("לפני", "before") if when.minutes < 0 else ("אחרי", "after")
+    return f"{_minutes(abs(when.minutes), hebrew)} {_in(side, hebrew)} {sun}"
+
+
+def _days(hebrew, days):
+    """Of a regular timing"""
+    names = [_in(KIND[d] if d in KINDS else DAY[d], hebrew) for d in days]
+    if days[0] in KINDS:
+        return f"בכל {' ו'.join(names)}" if hebrew else f"every {' and '.join(names)}"
+    if len(days) == 7:
+        return "כל יום" if hebrew else "every day"
+    if len(days) == 1:
+        return f"כל {'' if days == ('sat',) else 'יום '}{names[0]}" if hebrew else f"every {names[0]}"
+    if len(days) > 2 and WEEK.index(days[-1]) - WEEK.index(days[0]) == len(days) - 1:
+        return f"כל שבוע בימים {names[0]} עד {names[-1]}" if hebrew else f"every week from {names[0]} to {names[-1]}"
+    return f"כל שבוע בימים {', '.join(names[:-1])} ו{names[-1]}" if hebrew else f"every week on {', '.join(names[:-1])} and {names[-1]}"
+
+
+def _long(minutes, hebrew):
+    """How long a boiler is on: 150 minutes are easier to hear as hours"""
+    if minutes < 60 or minutes % 60 != 30:
+        return _minutes(minutes, hebrew)
+    hours = _minutes(minutes - 30, hebrew)
+    return f"{hours} וחצי" if hebrew else f"{hours[:-6]} and a half hours" if minutes > 90 else "an hour and a half"
+
+
+def read_back(hebrew, name, plan, settings, today):
+    """The whole timing, and whether to save it"""
+    (_, first), *off = plan.times
+    said = f"{name}: {_in(TO_DO[plan.verb], hebrew)}{_with(settings, hebrew)} "
+    if plan.once:
+        said += f"{'פעם אחת' if hebrew else 'once'}, {day(hebrew, plan.once, today, dated=True)} {_time(hebrew, first)}"
+    else:
+        said += f"{_days(hebrew, plan.days)} {_time(hebrew, first)}"
+    if off:
+        said += f"{',' if plan.once else ''} {'ולכבות' if hebrew else 'and off'} {_time(hebrew, off[0][1])}"
+        said += (" (למחרת)" if hebrew else " (the next day)") if plan.overnight else ""
+    if plan.not_holy:
+        said += ", לא בשבת ובחג" if hebrew else ", not on Shabbat and holidays"
+    said += "."
+    if plan.by_itself:
+        long = _long(plan.by_itself, hebrew)
+        if hebrew:
+            said += f" הוא נכבה לבד אחרי {long}{', כי זה הכי הרבה שהוגדר לו' if plan.cut else ''}."
+        else:
+            said += f" It turns itself off after {long}{', the longest it is set to' if plan.cut else ''}."
+    return f"{said}{starts(hebrew, plan.start, today)} {'לשמור?' if hebrew else 'Save it?'}"
+
+
+def starts(hebrew, first, today):
+    if first is None:
+        return ""
+    return f" מתחיל {day(hebrew, first, today)}." if hebrew else f" It starts {day(hebrew, first, today)}."
+
+
+def saved(hebrew, first, today):
+    """first: the day it starts, when that wasn't said yet"""
+    said = "נשמר." if hebrew else "Saved."
+    return f"{said}{starts(hebrew, first, today)} {'אפשר לראות ולשנות בדף התזמונים.' if hebrew else 'It is on the timings page, and can be changed there.'}"
+
+
+def not_done(hebrew, name, why):
+    return done(hebrew, ON, [], [(name, why)])
+
+
+def title(hebrew, name, plan, taken):
+    """The new timing's name, as the timings page suggests one. taken: the names there are"""
+    if plan.once:
+        days = f"{'פעם אחת' if hebrew else 'once'} {plan.once.day}/{plan.once.month}"
+    elif plan.days[0] in KINDS:
+        days = ", ".join(_in(KIND[d], hebrew)[0].upper() + _in(KIND[d], hebrew)[1:] for d in plan.days)
+    else:
+        days = _short(hebrew, plan.days)
+    found = f"{name} · {days}"[:80]
+    if found not in taken:
+        return found
+    first = plan.times[0][1]
+    timed = f"{found} {first.minutes // 60:02}:{first.minutes % 60:02}" if first.base == CLOCK else found
+    return next(t for t in (timed, *(f"{timed} ({n})" for n in range(2, len(taken) + 3))) if t not in taken)
+
+
+def _short(hebrew, days):
+    """As weekText() in live.js"""
+    if len(days) == 7:
+        return "כל יום" if hebrew else "Every day"
+    runs = []
+    for d in days:
+        if runs and WEEK.index(d) == WEEK.index(runs[-1][-1]) + 1:
+            runs[-1].append(d)
+        else:
+            runs.append([d])
+    return ", ".join("–".join(_in(SHORT[d], hebrew) for d in (run[0], run[-1])) if len(run) > 2 else ", ".join(_in(SHORT[d], hebrew) for d in run) for run in runs)
+
+
 def refuse(hebrew, why, words=""):
     if why == "not_understood":
         what = f": \"{words}\"" if words else ""
         return f"לא הבנתי{what}. לא עשיתי כלום." if hebrew else f"I didn't understand{what}. Nothing was done."
     if why == "unclear":
-        return f"{words} הן מעלות, או שעה? למעלות אפשר לומר \"על {words}\". לא עשיתי כלום." if hebrew else f"Is {words} degrees, or a time? For degrees say \"to {words}\". Nothing was done."
+        return f"{words} הן מעלות, או שעה? למעלות אפשר לומר \"על {words}\", ולשעה \"{words}:00\". לא עשיתי כלום." if hebrew else f"Is {words} degrees, or a time? For degrees say \"to {words}\", for a time \"{words}:00\". Nothing was done."
     return _in(SAID[why], hebrew)
 
 
@@ -175,12 +315,16 @@ def no_when(hebrew, why):
     return "ה-Scheduler לא פועל, אז אין תזמונים." if hebrew else "The Scheduler isn't running, so there are no timings."
 
 
+def day(hebrew, date, today, dated=False):
+    """A day, for someone who hears it. With its date from a week on, or always when `dated`"""
+    days = (date - today).days
+    if 0 <= days < 2:
+        return _in((("היום", "today"), ("מחר", "tomorrow"))[days], hebrew)
+    name = _in(DAY[WEEK[(date.weekday() + 1) % 7]], hebrew)
+    said = ("בשבת" if name == "שבת" else f"ביום {name}") if hebrew else f"on {name}"
+    return said + (f" {date.day}/{date.month}" if dated or days > 6 else "")
+
+
 def at(hebrew, local, today):
-    """When, for someone who hears it: the day if it isn't today, and the time"""
-    clock, days = f"{local:%H:%M}", (local.date() - today).days
-    if hebrew:
-        day = {0: "היום", 1: "מחר"}.get(days) or f"ביום {('שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת', 'ראשון')[local.weekday()]}"
-        day = {"ביום שבת": "בשבת"}.get(day, day) + (f" {local.day}/{local.month}" if days > 6 else "")
-        return f"{day} ב-{clock}"
-    day = {0: "today", 1: "tomorrow"}.get(days) or ("on Monday", "on Tuesday", "on Wednesday", "on Thursday", "on Friday", "on Saturday", "on Sunday")[local.weekday()]
-    return f"{day}{f' {local.day}/{local.month}' if days > 6 else ''} at {clock}"
+    """When: the day and the time"""
+    return f"{day(hebrew, local.date(), today)} {'ב-' if hebrew else 'at '}{local:%H:%M}"

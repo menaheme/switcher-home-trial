@@ -45,7 +45,9 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   once, it asks.
 - **Speaking to the home,** in Hebrew or English: "Speak" on the home page opens a field, and the microphone of the phone's own keyboard
   types what you say into it. It switches lights, ACs ("the study AC on 23, heating"), the boiler ("for an hour") and shutters, says what
-  is on and when a timing switches something next, and asks back when a sentence isn't clear. It uses fixed sentences: no AI model, no
+  is on and when a timing switches something next, and asks back when a sentence isn't clear. It also adds timings, for once or regular, at
+  a time or by the sun: "turn on the cellar light every day from sunset to sunrise". It reads the timing back, and saves it only after
+  you say yes. It uses fixed sentences: no AI model, no
   subscription, and Home Assistant sends nothing out for it. A boiler still turns itself off. The Assist button of the Home Assistant app
   does the same once you choose this integration as your assistant's conversation agent. The setup page can hide the Switcher's own
   switches from Home Assistant's assistant, which knows nothing of the boiler's time.

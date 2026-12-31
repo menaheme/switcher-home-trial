@@ -1,11 +1,13 @@
 """Speaking or writing to the home: Home Assistant's Assist, answered by this integration.
 
-voice_rules.py says what a sentence asks, voice_texts.py what is answered. Everything is done as whoever speaks, and ACs and
-boilers only through this integration's own switches. A sentence that isn't about this home's Switcher devices goes on to
-Home Assistant's own assistant, so whatever that one knows keeps working. No AI model, and nothing leaves the home.
+voice_timing.py and voice_rules.py say what a sentence asks, voice_texts.py what is answered. A timing (voice_plan.py) is read
+back, and saved only after a yes. Everything is done as whoever speaks, and ACs and boilers only through this integration's own
+switches. A sentence that isn't about this home's Switcher devices goes on to Home Assistant's own assistant, so whatever that
+one knows keeps working. No AI model, and nothing leaves the home.
 """
 
 import asyncio
+from dataclasses import replace
 import logging
 from time import monotonic
 
@@ -16,11 +18,14 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError,
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, intent
 from homeassistant.util import dt as dt_util
 
-from . import timings, voice_rules, voice_texts
+from . import timings, voice_plan, voice_rules, voice_texts, voice_timing
+from .ac_settings import NotPossible
 from .const import DOMAIN, SERVICE_TURN_ON_WITH, SWITCHER
+from .days import entity_ids
 from .switch import switcher_id
 from .voice_home import Row, home_of
-from .voice_rules import AC, BOILER, CLOSE, COVER, LIGHT, OFF, ON, OPEN, Ask, Do, Look, Say
+from .voice_rules import AC, BOILER, CLOSE, COVER, LIGHT, OFF, ON, OPEN, Do, Look, Say
+from .voice_timing import Save
 
 _LOGGER = logging.getLogger(__name__)
 PARALLEL_UPDATES = 0
@@ -52,28 +57,32 @@ class Voice(conversation.ConversationEntity):
         self._asked = {i: a for i, a in self._asked.items() if now - a[1] < REPLY_WITHIN}
         kept, _ = self._asked.pop(talk, (None, 0))
         home, hebrew = self._home(), voice_texts.in_hebrew(user_input.text, user_input.language)
-        found = voice_rules.understand(user_input.text, home, kept)
+        found = voice_timing.understand(user_input.text, home, kept)
         if found is None:
             return await conversation.async_converse(
                 self.hass, user_input.text, talk, user_input.context, language="he" if hebrew else user_input.language,
                 agent_id=conversation.HOME_ASSISTANT_AGENT, device_id=user_input.device_id, satellite_id=user_input.satellite_id)
-        if isinstance(found, Ask):
-            self._asked[talk] = found.kept, now
-        said = await self._answer(found, home, hebrew, user_input.context)
+        said, kept = await self._answer(found, home, hebrew, user_input.context)
+        if kept:
+            self._asked[talk] = kept, now
         chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=user_input.agent_id, content=said))
         response = intent.IntentResponse(language=user_input.language)
         response.async_set_speech(said)
-        return conversation.ConversationResult(response, talk, continue_conversation=isinstance(found, Ask))
+        return conversation.ConversationResult(response, talk, continue_conversation=kept is not None)
 
     async def _answer(self, found, home, hebrew, context):
+        """What is said, and when that is a question, what its reply needs"""
         if isinstance(found, Do):
-            return await self._do(found, home, hebrew, context)
+            return await self._do(found, home, hebrew, context), None
         if isinstance(found, Look):
-            return self._look(found, home, hebrew)
+            return self._look(found, home, hebrew), None
         if isinstance(found, Say):
-            return voice_texts.refuse(hebrew, found.why, found.words)
+            return voice_texts.refuse(hebrew, found.why, found.words), None
+        if isinstance(found, Save) or found.kept.do:
+            return await self._timing(found.kept, home, hebrew, context, save=isinstance(found, Save))
         rooms = [home.rooms[r][0] for r in found.kept.rooms]
-        return voice_texts.ask(hebrew, found.kept.needs, found.kept.verb, [(t.family, home.label(t)) for t in found.things], rooms)
+        said = voice_texts.ask(hebrew, found.kept.needs, found.kept.verb, [(t.family, home.label(t)) for t in found.things], rooms)
+        return said, found.kept
 
     def _home(self):
         """The same entities as the home page shows, with their names and their rooms'"""
@@ -149,6 +158,62 @@ class Voice(conversation.ConversationEntity):
         user = await self.hass.auth.async_get_user(context.user_id) if context.user_id else None
         if user and not user.permissions.check_entity(entity_id, POLICY_CONTROL):
             raise Unauthorized(context=context, entity_id=entity_id, permission=POLICY_CONTROL)
+
+    # --- timings ---
+
+    async def _timing(self, kept, home, hebrew, context, save):
+        """Like _answer"""
+        if timings.schedules(self.hass) is None:
+            return voice_texts.no_when(hebrew, None), None
+        asked = kept.do.things[0]
+        thing = next((t for t in home.things if t.id == asked.id), asked)
+        name = home.label(thing)
+        try:
+            if thing.entity is None:            # one that only isn't connected now can have a timing
+                return voice_texts.not_done(hebrew, name, "not_connected" if self._gone(thing.id) else "not_set_up"), None
+            await self._may_switch(thing.entity, context)
+            if save:
+                return await self._save(kept, thing, name, hebrew, context), None
+            if kept.needs != "yes":
+                return voice_texts.ask_when(hebrew, kept.needs, kept.when), kept
+            settings = self._settings(thing, kept.do.settings) if thing.family == AC and kept.do.settings else {}
+        except Unauthorized:
+            return voice_texts.not_done(hebrew, name, "not_allowed"), None
+        except NotPossible:
+            return voice_texts.not_done(hebrew, name, "no_code"), None
+        boiler = self.entry.runtime_data.boilers.get(switcher_id(self.hass, thing.entity)) if thing.family == BOILER else None
+        now = dt_util.now()
+        plan = voice_plan.plan(kept.do, kept.when, now, timings.sun(self.hass), boiler and boiler.minutes)
+        if isinstance(plan, str):
+            return voice_texts.refuse(hebrew, plan), None
+        if voice_plan.needs_day_type(plan) and not self._day_type():
+            return voice_texts.refuse(hebrew, "days"), None
+        return voice_texts.read_back(hebrew, name, plan, settings, now.date()), replace(kept, do=replace(kept.do, settings=settings), plan=plan)
+
+    async def _save(self, kept, thing, name, hebrew, context):
+        now, sun = dt_util.now(), timings.sun(self.hass)
+        plan = voice_plan.again(kept.plan, now, sun)
+        if isinstance(plan, str):
+            return voice_texts.refuse(hebrew, plan)
+        title = voice_texts.title(hebrew, name, plan, {s["name"] for s in timings.schedules(self.hass)})
+        try:
+            await timings.async_add(self.hass, voice_plan.schedule(plan, thing.entity, title, kept.do.settings, self._day_type(), now, sun), context)
+        except Unauthorized:
+            raise
+        except HomeAssistantError as err:
+            _LOGGER.warning("A timing asked by voice wasn't saved: %s", err)
+            return voice_texts.refuse(hebrew, "save_failed")
+        return voice_texts.saved(hebrew, plan.start if plan.start != kept.plan.start else None, now.date())
+
+    def _day_type(self):
+        return entity_ids(self.hass, self.entry).get("day_type")
+
+    def _settings(self, thing, asked):
+        """All that the AC will be sent, so that the timing stays as it was read back. A group's ACs can differ in what wasn't said."""
+        switches = self.entry.runtime_data.switches
+        acs = [switches[i] for m in thing.members or [thing.entity] if (i := switcher_id(self.hass, m)) in switches]
+        sent = [{k: v for k, v in ac.sends(**asked).items() if v is not None} for ac in acs]
+        return sent[0] if sent and all(s == sent[0] for s in sent) else asked
 
     # --- answering ---
 
