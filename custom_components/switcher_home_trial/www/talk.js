@@ -1,6 +1,7 @@
 // Speaking to the home, from the home page. The button listens at once (listen.js) and the sentence is sent when it ends. Where
 // the browser can't listen it opens a field to type in, or to speak into with the microphone of the phone's own keyboard. After
-// an answer or a question it doesn't listen again until someone taps.
+// an answer or a question it doesn't listen again until someone taps. A browser listens in one language, which may not be the
+// one Home Assistant is shown in: it is chosen here, and remembered in this browser.
 //
 // What is sent goes to conversation.py through Home Assistant's own Assist, and its answer or its question is shown. Nothing is
 // sent twice: a sentence without an answer may have been done.
@@ -11,11 +12,13 @@ import { GONE, el, isHebrew } from "./page.js";
 
 const ANSWER_MS = 45000;     // an AC may take 20 seconds, and an evening's "turn everything off" is more than one
 const KEPT = 6;              // sentences and answers that are shown
+const LANGUAGES = { he: "עברית", en: "English" };
+const REMEMBERED = `${PRODUCT}-talk-language`;
 const PASSING = { "not-allowed": "talkBlocked", "audio-capture": "talkNoMic", network: "talkOffline", "no-speech": "talkNothing" };   // after any other error it can't listen here
 
 export const TALK_TEXT = {
   he: {
-    talk: "דיבור", talkType: "בקשה", talkTitle: "מה לעשות?", talkSend: "שליחה", talkBusy: "רגע…", talkStart: "להקשיב", talkStop: "סיימתי לדבר", talkListening: "מקשיב…",
+    talk: "דיבור", talkType: "בקשה", talkTitle: "מה לעשות?", talkSend: "שליחה", talkBusy: "רגע…", talkStart: "להקשיב", talkStop: "סיימתי לדבר", talkListening: "מקשיב…", talkIn: "באיזו שפה מדברים",
     talkHelp: "אומרים מה לעשות, וזה נשלח כשמפסיקים לדבר. אפשר גם להקליד. הדפדפן עשוי לשלוח את ההקלטה לחברה שמפתחת אותו, כדי להפוך אותה לטקסט.",
     talkHelpType: "כותבים מה לעשות ושולחים. אפשר גם להקיש על המיקרופון שבמקלדת של הטלפון, ולומר.", talkNothing: "לא שמעתי כלום. הקישו על המיקרופון ונסו שוב.",
     talkBlocked: "אין גישה למיקרופון. אפשר לאשר אותה בהגדרות האתר בדפדפן, או להקליד.", talkOffline: "אי אפשר להקשיב עכשיו: שירות הזיהוי של הדפדפן לא עונה. אפשר להקליד.",
@@ -25,7 +28,7 @@ export const TALK_TEXT = {
     examples: { light: (room) => `תדליק את האור ב${room}`, ac: (room) => `מזגן ב${room} על 24`, boiler: () => "תדליק את הדוד לשעה", timing: () => "כל יום בשש בבוקר תדליק את הדוד לשעה", on: () => "מה דולק?", when: () => "מתי הדוד נדלק?" },
   },
   en: {
-    talk: "Speak", talkType: "Ask", talkTitle: "What should I do?", talkSend: "Send", talkBusy: "One moment…", talkStart: "Listen", talkStop: "I finished speaking", talkListening: "Listening…",
+    talk: "Speak", talkType: "Ask", talkTitle: "What should I do?", talkSend: "Send", talkBusy: "One moment…", talkStart: "Listen", talkStop: "I finished speaking", talkListening: "Listening…", talkIn: "The language you speak",
     talkHelp: "Say what to do, and it is sent when you stop speaking. You can also type. The browser may send the recording to the company that makes it, to turn it into text.",
     talkHelpType: "Type what to do and send it. You can also tap the microphone on the phone's keyboard, and say it.", talkNothing: "I didn't hear anything. Tap the microphone and try again.",
     talkBlocked: "The microphone isn't allowed. You can allow it in the browser's settings for this site, or type.", talkOffline: "I can't listen now: the browser's speech service doesn't answer. You can type.",
@@ -42,6 +45,7 @@ export const TALK_LOOK = `
   .ask { display: flex; gap: 8px; }
   .ask input { flex: 1; min-width: 0; min-height: 48px; }
   .ask .listen { flex: none; width: 48px; padding: 0; border-radius: 50%; }
+  .spoken { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .listen[aria-pressed="true"] { background: var(--error-color, #b42318); border-color: transparent; animation: listening 1.2s ease-in-out infinite alternate; }
   @keyframes listening { to { box-shadow: 0 0 0 8px color-mix(in srgb, var(--error-color, #b42318) 25%, transparent); } }
   @media (prefers-reduced-motion: reduce) { .listen[aria-pressed="true"] { animation: none; } }
@@ -60,6 +64,24 @@ export const withTalk = (Base) => class extends Base {
   }
 
   get listens() { return !this.deaf && canListen(this._hass); }
+
+  // Until someone chooses: Hebrew also where Home Assistant is in English and the rooms aren't, as sentences have their names
+  get spoken() {
+    let kept = this.chosenSpoken;
+    try { kept ||= localStorage.getItem(REMEMBERED); } catch (e) { /* not allowed here */ }
+    return kept in LANGUAGES ? kept : isHebrew(this._hass) || this.home.rooms.some((r) => /[א-ת]/.test(r.name || "")) ? "he" : "en";
+  }
+
+  // It begins again in that language if it was listening
+  speakIn(language) {
+    const { ears } = this.talk;
+    this.chosenSpoken = language;
+    try { localStorage.setItem(REMEMBERED, language); } catch (e) { /* it is only not remembered */ }
+    if (!ears) return this.draw();
+    ears.drop();
+    this.talk.ears = null;
+    return this.startListening();
+  }
 
   // Null when the integration's part for this isn't running
   get assistant() {
@@ -87,7 +109,7 @@ export const withTalk = (Base) => class extends Base {
     if (talk.busy || talk.ears) return;
     Object.assign(talk, { draft: "", trouble: null });
     try {
-      talk.ears = listen(isHebrew(this._hass), (text) => {
+      talk.ears = listen(this.spoken === "he", (text) => {
         talk.draft = text;
         const field = this.shadowRoot.querySelector("[data-id='talk-text']");
         field.value = text;
@@ -148,7 +170,7 @@ export const withTalk = (Base) => class extends Base {
 
   // Sentences for what this home has
   talkExamples() {
-    const t = this.t, room = (kind) => this.home.rooms.find((r) => r.name && r.items.some((i) => i.kind === kind && i.entity))?.name, boiler = this.items.some((i) => i.kind === "boiler" && i.entity);
+    const t = this.listens ? TALK_TEXT[this.spoken] : this.t, room = (kind) => this.home.rooms.find((r) => r.name && r.items.some((i) => i.kind === kind && i.entity))?.name, boiler = this.items.some((i) => i.kind === "boiler" && i.entity);
     const [light, ac] = [room("light"), room("ac")];
     return [light && t.examples.light(light), ac && t.examples.ac(ac), boiler && t.examples.boiler(), boiler && this.hasScheduler && t.examples.timing(), t.examples.on(), boiler && this.hasScheduler && t.examples.when()].filter(Boolean);
   }
@@ -168,14 +190,17 @@ export const withTalk = (Base) => class extends Base {
     const state = el("p", { className: trouble ? "bad" : "soft", textContent: trouble || (ears ? t.talkListening : ""), hidden: !trouble && !ears });
     state.dataset.part = "talk-state";
     if (trouble) state.setAttribute("role", "alert");
+    const spoken = el("div", { className: "spoken" }, state, el("div", { className: "chips" }, ...Object.keys(LANGUAGES).map((l) => this.chip(`talk-${l}`, LANGUAGES[l], this.spoken === l, () => this.speakIn(l)))));
+    spoken.lastChild.setAttribute("role", "group");
+    spoken.lastChild.setAttribute("aria-label", t.talkIn);
     const said = lines.map((l) => {
       const p = el("p", { className: l.me ? "me" : `home ${l.bad ? "bad" : ""}`.trim(), textContent: l.text });
       p.dir = "auto";
       p.setAttribute("aria-label", `${l.me ? t.talkMe : t.talkHome}: ${l.text}`);
       return p;
     });
-    const about = [el("p", { className: "soft", textContent: this.listens ? t.talkHelp : t.talkHelpType }), el("p", { className: "soft", textContent: `${t.talkExamples}: ${this.talkExamples().map((x) => `"${x}"`).join(", ")}` })];
-    const parts = this.sheetOf(t.talkTitle, () => this.endTalk(), form, state, ...(said.length ? [el("div", { className: "talked" }, ...said)] : about));
+    const about = [el("p", { className: "soft", textContent: this.listens ? t.talkHelp : t.talkHelpType }), el("p", { className: "soft" }, `${t.talkExamples}: `, ...this.talkExamples().flatMap((x, n) => [n ? ", " : "", el("bdi", { textContent: `"${x}"` })]))];
+    const parts = this.sheetOf(t.talkTitle, () => this.endTalk(), form, this.listens ? spoken : state, ...(said.length ? [el("div", { className: "talked" }, ...said)] : about));
     parts[1].classList.add("top-down");
     return parts;
   }

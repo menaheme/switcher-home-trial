@@ -46,7 +46,7 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - **Speaking to the home,** in Hebrew or English: tap "Speak" on the home page and say what to do. It is sent when you stop
   speaking. The browser turns the speech into text, so this needs a secure (https) address and a browser that can listen. Elsewhere, and
   in the Home Assistant app, the button is "Ask": you type, or use the microphone of the phone's own keyboard. It listens only after a tap,
-  and in the language of the page. It switches lights, ACs ("the study AC on 23, heating"), the boiler ("for an hour") and shutters, says what
+  in Hebrew or English, which you choose next to the microphone. It switches lights, ACs ("the study AC on 23, heating"), the boiler ("for an hour") and shutters, says what
   is on and when a timing switches something next, and asks back when a sentence isn't clear. It also adds timings, for once or regular, at
   a time or by the sun: "turn on the cellar light every day from sunset to sunrise". It reads the timing back, and saves it only after
   you say yes. It uses fixed sentences: no AI model and no

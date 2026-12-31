@@ -19,7 +19,10 @@ def event(ago, entity_id, state, **context):
 
 
 # A browser that can listen. The test says what it hears and when it stops; `mute` gives no end by itself
-EARS = """refuse => {
+SLOWER = 20      # listen.js's 3 seconds of silence last a minute here: a slow PC must not end a sentence in the middle of a test
+EARS = """([refuse, SLOWER]) => {
+    const set = window.setTimeout;
+    window.setTimeout = (f, ms, ...more) => set(f, ms === 3000 ? ms * SLOWER : ms, ...more);
     Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
     window.ears = [];
     window.SpeechRecognition = class {
@@ -40,7 +43,7 @@ class Home(browser.PageTest):
     def show(self, home, ears=None, **more):
         self.open(home)
         if ears is not None:
-            self.js(EARS, ears == "refuse")
+            self.js(EARS, [ears == "refuse", SLOWER])
         self.js("more => { FakeHA.days = { '2027-03-06': 'shabbat' }; Object.assign(FakeHA, more); }", more)
         self.js("tag => FakeHA.mount(tag)", PAGE)
         self.page.locator(".item").first.wait_for()
@@ -364,6 +367,39 @@ class Home(browser.PageTest):
                 self.assertTrue(self.told()[1]["conversation_id"])
                 self.shot(f"home-listened-{language}")
 
+    def test_the_language_that_is_spoken(self):
+        """Home Assistant may be in English in a home where Hebrew is spoken"""
+        home = homes.big("he")
+        home.language = "en"
+        self.show(home, ears=True, answers=[["בוצע.", False]])
+        self.at("talk").click()
+        self.assertEqual((self.ear("lang"), self.state(), self.at("talk-he").get_attribute("aria-pressed")), ("he-IL", "Listening…", "true"))
+        self.assertIn("תדליק את הדוד לשעה", self.sheet.inner_text())
+        self.shot("home-listen-he-in-en")
+        width, screen = self.js("() => [document.documentElement.scrollWidth, innerWidth]")
+        self.assertLessEqual(width, screen)
+        self.ear("hear", "the league it's cool")
+        self.at("talk-en").click()                  # it begins again, and forgets what it heard
+        self.assertEqual((self.js("() => ears.map((e) => [e.lang, e.did])"), self.at("talk-text").input_value(), self.told()), ([["he-IL", ["abort"]], ["en-US", []]], "", []))
+        self.assertIn("Turn on the boiler for an hour", self.sheet.inner_text())
+        self.at("talk-listen").click()
+        self.at("talk-he").click()                  # while it isn't listening it only changes
+        self.assertEqual((self.js("() => ears.length"), self.pressed_ear()), (2, False))
+        self.page.keyboard.press("Escape")
+        self.at("talk").click()
+        self.assertEqual(self.ear("lang"), "he-IL")
+        self.js("tag => { document.querySelector(tag).remove(); FakeHA.mount(tag); }", PAGE)
+        self.at("talk").click()
+        self.assertEqual(self.ear("lang"), "he-IL")
+
+    def test_a_language_that_was_chosen_is_remembered(self):
+        self.show(homes.big("he"), ears=True)
+        self.at("talk").click()
+        self.at("talk-en").click()
+        self.js("tag => { document.querySelector(tag).remove(); FakeHA.mount(tag); }", PAGE)
+        self.at("talk").click()
+        self.assertEqual((self.ear("lang"), self.at("talk-en").get_attribute("aria-pressed")), ("en-US", "true"))
+
     def test_the_end_of_what_was_said(self):
         self.show(homes.big("en"), ears=True, answers=[["Done.", False]] * 4)
         self.at("talk").click()
@@ -377,11 +413,11 @@ class Home(browser.PageTest):
         self.at("talk-listen").click()              # a browser that never says that it ended
         self.js("() => { window.mute = true; }")
         self.ear("hear", "what is off")
-        self.wait(2)
+        self.wait(2 * SLOWER)
         self.assertEqual(self.ear("did"), [])
-        self.wait(2)
+        self.wait(2 * SLOWER)
         self.assertEqual((self.ear("did"), len(self.told())), (["stop"], 1))
-        self.wait(3)
+        self.wait(3 * SLOWER)
         self.assertEqual((self.ear("did"), [m["text"] for m in self.told()]), (["stop", "abort"], ["what is on", "what is off"]))
         self.ear("onend")
         self.ear("hear", "and more")
