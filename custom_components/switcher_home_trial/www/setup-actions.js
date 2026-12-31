@@ -4,16 +4,18 @@
 
 import { PRODUCT } from "./discover.js";
 import { sameName } from "./rooms.js";
+import { namedByDevice } from "./sensors.js";
 
 const FLOW = "config/config_entries/flow", OPTIONS = "config/config_entries/options/flow";
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // Where an entity's name and room are kept. An entity without a name of its own is its device's main one and has the
 // device's name; another (the second light of a double switch) has its own, shown after the device's.
+// A thermometer that is only called "Temperature" is named by its device too (namedByDevice).
 export function ownerOf(hass, id) {
   const e = hass.entities[id], device = hass.devices[e.device_id];
   const deviceName = device ? device.name_by_user || device.name || "" : "";
-  if (e.name || !device) return { own: true, prefix: deviceName, name: e.name || "", original: "", area: e.area_id || device?.area_id || "" };
+  if ((e.name || !device) && !namedByDevice(hass, id)) return { own: true, prefix: deviceName, name: e.name || "", original: "", area: e.area_id || device?.area_id || "" };
   return { own: false, prefix: "", name: deviceName, original: device.name || "", area: e.area_id || device.area_id || "" };
 }
 

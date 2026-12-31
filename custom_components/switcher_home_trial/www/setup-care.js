@@ -13,7 +13,7 @@ export const CARE_TEXT = {
   he: {
     careHelp: "הבית בודק את עצמו ומודיע כשמשהו לא תקין. כאן בוחרים למי להודיע, ומה הוא עושה לבד.",
     phones: "למי להודיע", noPhones: "עוד אין טלפונים. התקינו בטלפון את אפליקציית Home Assistant והתחברו בה לבית, והוא יופיע כאן.", phoneGone: "כבר לא מחובר לבית",
-    phonesHelp: "מודיעים על מכשיר שלא מחובר יותר מ-3 שעות, על תזמון שלא בוצע, על גיבוי שחסר, על עדכונים ועל מה שהשומר תיקן. בין 22:00 ל-7:00, ובשבת ובחג, ההודעות מחכות.",
+    phonesHelp: "מודיעים על מכשיר שלא מחובר יותר מ-3 שעות, על תזמון שלא בוצע, על מקרר או מקפיא חם מדי, על גיבוי שחסר, על עדכונים ועל מה שהשומר תיקן. בין 22:00 ל-7:00, ובשבת ובחג, ההודעות מחכות.",
     test: "שליחת הודעת בדיקה", testing: "שולח…", tested: "נשלח. בדקו שההודעה הגיעה.", notSent: (names) => `לא נשלח אל: ${names}`,
     noAlerts: "לא צריך התראות", noAlertsChosen: "בחרתם בלי התראות בטלפון. הן מופיעות רק בתוך Home Assistant.",
     guard: "שומר שבת וחג", guardIs: "מה השומר עושה", guards: { off: "כבוי", watch: "רק עוקב", keep: "מתקן" },
@@ -48,7 +48,7 @@ export const CARE_TEXT = {
   en: {
     careHelp: "The home checks itself and tells you when something is wrong. Choose here who is told, and what it does by itself.",
     phones: "Who is told", noPhones: "There are no phones yet. Install the Home Assistant app on a phone and log in to the home with it, and it appears here.", phoneGone: "no longer connected to the home",
-    phonesHelp: "You are told about a device that isn't connected for more than 3 hours, a timing that didn't work, a missing backup, updates, and what the guard corrected. Between 22:00 and 7:00, and on Shabbat and holidays, messages wait.",
+    phonesHelp: "You are told about a device that isn't connected for more than 3 hours, a timing that didn't work, a fridge or a freezer that is too warm, a missing backup, updates, and what the guard corrected. Between 22:00 and 7:00, and on Shabbat and holidays, messages wait.",
     test: "Send a test", testing: "Sending…", tested: "Sent. Check that it arrived.", notSent: (names) => `Not sent to: ${names}`,
     noAlerts: "No alerts needed", noAlertsChosen: "You chose no alerts on phones. They are shown only in Home Assistant.",
     guard: "Shabbat and holiday guard", guardIs: "What the guard does", guards: { off: "Off", watch: "Only watches", keep: "Corrects" },

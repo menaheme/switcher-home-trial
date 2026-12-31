@@ -24,7 +24,8 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   - what is still missing (version, Switcher, Scheduler, location, backup), and where to fix it;
   - the devices that were found;
   - names and rooms: it suggests a room from each device's name. "Which lamp is this?" switches a lamp for 10 seconds and
-    finds its second wall switch;
+    finds its second wall switch. If there are thermometers of other makers, it also asks what each one measures: a room, a fridge, a
+    freezer, or something that isn't shown;
   - a check of each AC, with someone standing next to it: on, another temperature, off;
   - groups: it suggests one for each room's lights and one for all ACs that work. You can also make groups of your own, choose what is in
     each, and rename or remove them. When a light moves to another room, it offers to update both rooms' groups;
@@ -39,7 +40,9 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   downloaded. They are in a calendar where you can add, change and remove days. There is a sensor for each kind of day, for automations,
   and one choice of what today is, for a day the calendar doesn't know.
 - **A home page**, "Home" in the sidebar, for everyone who can log in: lights, ACs, groups and other Switcher devices, by Home Assistant's
-  areas. A device opens its settings, its timings and its last changes.
+  areas. A device opens its settings, its timings and its last changes. A room's thermometer is shown next to the room's name and as its
+  AC's room temperature; fridges and freezers are listed too. One that is too warm, or has a low battery, is marked, and a tap opens its
+  history.
 - **A timings page**, "Timings" in the sidebar, also for everyone: adds, changes, deletes and switches schedules of the
   [Scheduler component](https://github.com/nielsfaber/scheduler-component). They can run on days of the week, or on Shabbat, holidays and
   their eves, at a time or by the sun, and turn an AC on with settings of their own. Before anything that would switch a device at
@@ -64,7 +67,7 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   links to them. Home Assistant restarts once; if its new web settings don't work, it returns to the old ones by itself. You are told if the
   home can't be reached any more, or if it was opened to the whole internet.
 - **Alerts to the phones you choose:** a device that isn't connected for 3 hours, a timing that wasn't carried out, timings that stopped
-  working, no recent backup, what the guard found, and updates. They wait at night, on Shabbat and on holidays.
+  working, no recent backup, a fridge above 8° or a freezer above -12° for 5 minutes, what the guard found, and updates. They wait at night, on Shabbat and on holidays.
 - **Updates:** it tells you about them, or installs them at night if you choose that: Home Assistant, its operating system,
   the Scheduler and this integration (once it has releases; the trial has none). It waits some days after a version comes out, makes a backup first, checks the devices and timings
   after, and never does it on Shabbat, a holiday or the two days before. Large version changes are left to you.
@@ -89,6 +92,7 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   phone's keyboard. Either may use its maker's service for that.
 - Access from outside can be set up here only on Home Assistant's own operating system, and needs a Google, Microsoft, Apple or GitHub
   account: Tailscale has no sign-up by e-mail. Home Assistant Cloud is another way, paid, which this integration doesn't set up.
+- Only thermometers that Home Assistant shows in °C are offered, and the limits for a fridge and a freezer are the same in every home.
 - Alerts need the Home Assistant app on a phone. If Home Assistant itself stops, nothing can tell you.
 
 ## Try it on a test Home Assistant

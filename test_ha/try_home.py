@@ -698,6 +698,10 @@ async def phone(ha):
           ("watch", "tell", []))
     check("the phone is found", seen["phones"]["there"], [{"service": PHONE, "name": "made_up"}])
     check("it is chosen", (await care(ha, phones=[PHONE]))["phones"]["chosen"], [PHONE])
+    measures = {"sensor.made_up_fridge": "fridge"}   # it never reports, so no alert comes of it
+    check("what a thermometer measures is kept", (await care(ha, sensors=measures))["sensors"], measures)
+    check("the home page is told", (await ha.ws(type=f"{PRODUCT}/home"))["sensors"], measures)
+    check("it can't be just anything", "error" in await care(ha, sensors={"sensor.made_up_fridge": "oven"}))
     check("a test is sent to it, and it says which one is gone", await ha.ws(type=f"{PRODUCT}/care/test", phones=[PHONE, "mobile_app_gone"]), {"failed": ["mobile_app_gone"]})
     check("the phone got it", alerts(), ["A test"])
 
@@ -833,10 +837,11 @@ async def diagnostics(ha):
     check("which can't be controlled", sorted(d["remote"] for d in data["devices"] if "unusable" in d), sorted(UNUSABLE))
     found = data["guard"]["found"]
     check("what the guard found", ([f["fixed"] for f in found], [f["entity"] for f in found]), ([1], data["guard"]["kept"]))
+    check("what the thermometers measure", list(data["sensors"].values()), ["fridge"])
     check("the schedules, one without its switch", sorted(s["has_switch"] for s in data["schedules"]), [False, True])
     devices = [d for d in await ha.ws(type="config/device_registry/list") if any(i[0] == SWITCHER for i in d["identifiers"])]
     entities = [e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["platform"] in (PRODUCT, SWITCHER, "scheduler")]
-    private = {*entities, *ID.values(), LAMP, "Made-up room", "Top floor", "New name", "On holidays", PHONE, "127.0.0.1",
+    private = {*entities, "sensor.made_up_fridge", *ID.values(), LAMP, "Made-up room", "Top floor", "New name", "On holidays", PHONE, "127.0.0.1",
                *(d[key] for d in devices for key in ("name", "name_by_user", "id") if d[key]), *(i[1] for d in devices for i in d["identifiers"] + d["connections"])}
     text = json.dumps(data, ensure_ascii=False)
     check("no names, IDs or addresses", [p for p in private if p in text], [])

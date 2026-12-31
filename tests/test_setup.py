@@ -188,6 +188,47 @@ class Setup(browser.PageTest):
         self.assertEqual(self.asked("entity_registry/update"), [{"entity_id": "light.shade_spot", "name": "Reading", "area_id": "studio"}])
         self.assertEqual(self.row("light.shade_spot").locator(".name").inner_text(), "Reading")
 
+    def test_what_each_thermometer_measures(self):
+        home, _ = homes.measured("en")
+        home.thermometer("probe", "ATC 12", device=True)
+        home.thermometer("kitchen_clock", "Kitchen clock")
+        home.thermometer("fridge_probe", "Old fridge", device=True)
+        self.show(home, "names")
+        self.at("measures-sensor.fridge_temperature").wait_for()
+        chosen = self.js("""tag => Object.fromEntries([...document.querySelector(tag).shadowRoot.querySelectorAll("[data-id^='measures-']")]
+            .map((s) => [s.dataset.id.slice(16).replace('_temperature', ''), s.value]))""", PAGE)
+        self.assertEqual(chosen, {"attic_clock": "room", "cellar_clock": "room", "garden_clock": "room", "hall_clock": "room", "fridge": "fridge", "freezer": "freezer",
+                                  "tank": "none", "probe": "none", "kitchen_clock": "room", "fridge_probe": "fridge"})     # suggested, by their names and rooms
+        self.assertEqual(self.js("() => FakeHA.care.sensors"), {})                               # and nothing is saved by itself
+        self.assertEqual(self.at("name-sensor.tank_temperature").count(), 0)                     # it isn't shown, so its name doesn't matter
+        self.assertEqual(self.at("room-sensor.kitchen_clock_temperature").input_value(), "new:Kitchen")
+        self.at("measures-sensor.probe_temperature").select_option("freezer")
+        self.at("name-sensor.probe_temperature").fill("Big freezer")
+        self.at("room-sensor.probe_temperature").select_option("new:Kitchen")
+        self.shot("setup-thermometers-en")
+        self.fits()
+        self.tap("save")
+        self.until(f"() => FakeHA.world.devices.probe.area_id === 'area_1' && FakeHA.world.entities['sensor.kitchen_clock_temperature'].area_id === 'area_1' && {IDLE}")
+        self.assertEqual(self.asked("care/save"), [{"sensors": {**{f"sensor.{k}_temperature": v for k, v in chosen.items() if v != "none"}, "sensor.probe_temperature": "freezer"}}])
+        self.assertIn({"device_id": "probe", "name_by_user": "Big freezer", "area_id": "area_1"}, self.asked("device_registry/update"))     # its only temperature
+        self.assertEqual(self.row("sensor.probe_temperature").locator(".name").inner_text(), "Big freezer")
+        self.assertTrue(self.at("save").is_disabled())
+        self.assertEqual(self.calls(), [])
+        self.at("measures-sensor.attic_clock_temperature").select_option("none")                 # after all
+        self.tap("save")
+        self.until("() => FakeHA.care.sensors['sensor.attic_clock_temperature'] === 'none'")
+
+    def test_thermometers_that_can_not_be_saved(self):
+        home, _ = homes.measured("he")
+        self.show(home, "names", before="FakeHA.faults['switcher_home_trial/care/save'] = 'broken'")
+        self.at("measures-sensor.fridge_temperature").select_option("freezer")
+        self.assertIn("names", self.done())      # the devices are, and a thermometer is an extra
+        self.shot("setup-thermometers-he")
+        self.tap("save")
+        self.seen("broken")
+        self.assertEqual(self.at("measures-sensor.fridge_temperature").input_value(), "freezer")
+        self.assertTrue(self.at("save").is_enabled())
+
     def test_one_that_fails_does_not_stop_the_others(self):
         self.show(homes.fresh("en", 2, 0), "names", before="FakeHA.faults['config/area_registry/create'] = 'no more rooms'")
         self.at("name-light.a0").fill("First")

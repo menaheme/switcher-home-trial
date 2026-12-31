@@ -53,7 +53,8 @@ def _library():
     }
     has = {
         "probatio": _module("probatio", Invalid=Invalid, Required=lambda key: key, In=lambda some: some),
-        "homeassistant.const": _module("const", ATTR_ENTITY_ID="entity_id", STATE_ON="on", STATE_OFF="off", STATE_UNAVAILABLE="unavailable"),
+        "homeassistant.const": _module("const", ATTR_ENTITY_ID="entity_id", STATE_ON="on", STATE_OFF="off", STATE_UNAVAILABLE="unavailable",
+                                       UnitOfTemperature=types.SimpleNamespace(CELSIUS="°C")),
         "homeassistant.core": _module("core", callback=lambda f: f, HomeAssistant=object),
         "homeassistant.exceptions": _module("exceptions", HomeAssistantError=HomeAssistantError),
         "homeassistant.components": _module("components", persistent_notification=notes, websocket_api=commands),
@@ -126,7 +127,7 @@ class Hass:
         return [types.SimpleNamespace(entry_id=domain, data={"device_name": "Dana's phone"})]
 
     def async_get(self, entity_id):
-        return self.entities.get(entity_id)
+        return self.entities.get(entity_id) or next((d for d in self.devices if d.id == entity_id), None)
 
     def async_get_entity_id(self, _domain, platform, unique_id):
         return next((i for i, e in self.entities.items() if (e.platform, e.unique_id) == (platform, unique_id)), None)

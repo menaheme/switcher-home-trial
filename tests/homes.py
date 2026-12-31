@@ -49,6 +49,19 @@ class Home:
                         attributes={"on_mode": "cool", "on_temperature": 24, "on_fan": "auto"})
         return f"climate.{key}"
 
+    def thermometer(self, key, name, area=None, degrees="21", device=False, **parts):
+        """`parts`: its humidity and its battery. With a device, only that has the name and the room, and each entity says what it measures."""
+        if device:
+            self.device(key, "Thermometer", area, name)
+        units = {"temperature": "°C", "humidity": "%", "battery": "%"}
+        words = {"temperature": self.t("טמפרטורה", "Temperature"), "humidity": self.t("לחות", "Humidity"), "battery": self.t("סוללה", "Battery")}
+        for kind, value in {"temperature": degrees, **parts}.items():
+            more = {"device": key, "name": words[kind]} if device else {"area": area, "name": f"{name} {words[kind]}"}
+            if kind == "battery":
+                more["entity_category"] = "diagnostic"
+            self.entity(f"sensor.{key}_{kind}", "other_brand", value, f"{name} {words[kind]}", attributes={"device_class": kind, "unit_of_measurement": units[kind]}, **more)
+        return f"sensor.{key}_temperature"
+
     def group(self, entity_id, platform, name, members, area=None):
         return self.entity(entity_id, platform, "off", name, area=area, attributes={"entity_id": members}, config_entry_id=f"entry_{entity_id}")
 
@@ -113,6 +126,21 @@ def big(language="he"):
     home.entity("sensor.heater_power", SWITCHER, "0", "Power", device="heater", attributes={"device_class": "power", "unit_of_measurement": "W"})
     home.entity("sensor.heater_off_at", SWITCHER, "unknown", "Turns off at", device="heater", translation_key="shutdown_time")
     return home
+
+
+def measured(language="he"):
+    """The big home with thermometers, and what was chosen for each: rooms, one of which has nothing else, a fridge, a freezer and a tank"""
+    home = big(language)
+    home.room("hall", "מסדרון", "Hallway")
+    chosen = {
+        home.thermometer("attic_clock", home.t("שעון", "Clock"), "attic", "23.44", device=True, humidity="48.4", battery="71"): "room",
+        home.thermometer("cellar_clock", home.t("שעון", "Clock"), "cellar", "24.1", humidity="51", battery="14"): "room",       # an AC that is on
+        home.thermometer("garden_clock", home.t("שעון", "Clock"), "garden", "unavailable", battery="80"): "room",
+        home.thermometer("hall_clock", home.t("שעון", "Clock"), "hall", "19"): "room",
+        home.thermometer("fridge", home.t("מקרר", "Fridge"), "laundry", "9.6", battery="55"): "fridge",
+        home.thermometer("freezer", home.t("מקפיא", "Freezer"), "laundry", "-18.5"): "freezer",
+        home.thermometer("tank", home.t("דוד", "Boiler"), "laundry", "60"): "none"}
+    return home, chosen
 
 
 FRESH_ROOMS = [("סלון", "Living room"), ("מטבח", "Kitchen"), ("חדר הורים", "Parents' room"), ("חדר ילדים", "Kids' room"), ("חדר עבודה", "Study"),

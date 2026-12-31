@@ -12,7 +12,7 @@ window.FakeHA = (() => {
     version: "www", backup: "daily", also: [], known: { devices: [], skipped: [], live: [], checked: {}, unusable: {}, without_codes: [] }, flows: {},
     remote: { supported: false },
     care: { guard: { choice: "watch", on_duty: false, start: null, end: null, kept: [], warnings: [], found: [] }, phones: { there: [{ service: "mobile_app_kitchen", name: "Kitchen tablet" }], chosen: [] },
-      updates: { choice: "tell", waiting: [], why: null, current: null, log: [] }, alerts: { open: [], told: [] } }, notSent: [], answers: [], system: {},
+      updates: { choice: "tell", waiting: [], why: null, current: null, log: [] }, alerts: { open: [], told: [] }, sensors: {} }, notSent: [], answers: [], system: {},
     holidays: [["Passover", "2027-04-22", "2027-04-23"], ["Rosh Hashana", "2027-10-02", "2027-10-04"]].map(([summary, start, end]) => ({ summary, start: { date: start }, end: { date: end } })) };
   const copy = (x) => JSON.parse(JSON.stringify(x));
   const later = (ms, f) => setTimeout(f, ms);
@@ -152,7 +152,7 @@ window.FakeHA = (() => {
     if (F.faults[type]) return Promise.reject({ code: "unknown_error", message: F.faults[type] });
     const rename = (id, name) => attribute(id, "friendly_name", name);
     switch (type) {
-      case "switcher_home_trial/home": return Promise.resolve(copy({ version: F.version, acs: F.acs || remotes(), days: F.days }));
+      case "switcher_home_trial/home": return Promise.resolve(copy({ version: F.version, acs: F.acs || remotes(), days: F.days, sensors: F.care.sensors }));
       case "logbook/get_events": return Promise.resolve(copy(F.logbook.filter((e) => data.entity_ids.includes(e.entity_id))));
       case "backup/config/info": return Promise.resolve({ config: { schedule: { recurrence: F.backup } } });
       case "config/area_registry/list": return Promise.resolve(Object.values(w.areas));
@@ -165,7 +165,7 @@ window.FakeHA = (() => {
         const { device_id, ...change } = data;
         F.put("devices", device_id, change);
         if ("name_by_user" in change) {
-          for (const e of Object.values(w.entities)) if (e.device_id === device_id && !e.name) rename(e.entity_id, change.name_by_user || w.devices[device_id].name);
+          for (const e of Object.values(w.entities)) if (e.device_id === device_id) rename(e.entity_id, [change.name_by_user || w.devices[device_id].name, e.name].filter(Boolean).join(" "));
         }
         return Promise.resolve({});
       }
@@ -205,6 +205,7 @@ window.FakeHA = (() => {
       }
       case "switcher_home_trial/care/save":
         for (const k of ["guard", "updates"]) if (data[k]) F.care[k].choice = data[k];
+        if (data.sensors) F.care.sensors = data.sensors;
         if (data.phones) F.care.phones.chosen = data.phones;                                 // and the same answer as get
       case "switcher_home_trial/care/get": return Promise.resolve(copy(F.care));
       case "switcher_home_trial/remote/get": return Promise.resolve(copy(F.remote));

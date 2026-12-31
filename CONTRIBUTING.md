@@ -75,4 +75,4 @@ In `custom_components/switcher_home_trial/`:
 - `www/home.js`: the home page. `www/talk.js`: speaking to the home from it. `www/timings.js`: the timings page. `www/home-cards.js`: both as cards for a dashboard.
 - `www/setup.js`: the setup page's nine steps; the last, looking after the home, is in `www/setup-care.js`, with `www/setup-voice.js` for what
   Home Assistant's own assistant gets. `www/setup-actions.js`: what it changes in Home Assistant. `www/rooms.js`: suggests a room
-  from a device's name.
+  from a device's name. `www/sensors.js`: the thermometers, and what each one probably measures.

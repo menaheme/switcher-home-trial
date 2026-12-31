@@ -1,16 +1,17 @@
-"""What the owner is alerted to: devices that lost their connection, timings that didn't switch or stopped working, and backups.
-Looked at once a minute. How it is told is in alerts.py.
+"""What the owner is alerted to: devices that lost their connection, timings that didn't switch or stopped working, backups, and
+fridges and freezers that are too warm. Looked at once a minute. How it is told is in alerts.py.
 """
 
 from datetime import datetime, timedelta
 
 from homeassistant.components.backup.const import DATA_MANAGER
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, UnitOfTemperature
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import timings
-from .const import SWITCHER
+from .const import CONF_SENSORS, SENSOR_FREEZER, SENSOR_FRIDGE, SWITCHER
+from .names import measured_name
 from .switch import switcher_id
 
 OFFLINE = timedelta(hours=3)
@@ -19,22 +20,26 @@ GAP = timedelta(minutes=5)            # after a longer one Home Assistant wasn't
 STOPPED = timedelta(minutes=5)
 BACKUP_DAILY, BACKUP_OTHER = timedelta(days=3), timedelta(days=8)
 BACKUP_TAKES = timedelta(hours=1)
+WARMEST = {SENSOR_FRIDGE: 8, SENSOR_FREEZER: -12}   # °C (LIMITS in www/sensors.js)
+WARM = timedelta(minutes=5)           # a door that is opened for a moment isn't a problem
 
 
 class Watches:
     def __init__(self, care):
-        """Saved is since when each device is offline"""
+        """Saved is since when each device is offline, and what the alerts already told about"""
         self.care, self.hass, self.entry = care, care.hass, care.entry
         self.saved = care.saved.setdefault("watches", {"offline": {}})
         self._last = None      # when it looked before
         self._queue = {}       # {device: (what a schedule wanted, when to look)}
         self._stopped = {}     # {schedule ID: since when it has no switch}
+        self._warm = {}        # {sensor: since when it is too warm}
 
     async def async_tick(self, now):
         long_offline = self._offline(now)
         self._schedules(now, long_offline)
         self._stopped_schedules(now)
         self._backup(now)
+        self._too_warm(now)
 
     def _offline(self, now):
         """The Switcher device IDs that are in the alert"""
@@ -105,6 +110,39 @@ class Watches:
             self.care.alerts.show("backup", "backup", why=why, last=dt_util.as_local(last).strftime("%d.%m.%Y") if last else None)
         else:
             self.care.alerts.clear("backup")
+
+    def _too_warm(self, now):
+        """A sensor that can't be read raises nothing, but one that is in the alert stays there until it says that it is cold again"""
+        told, warm, since = self.saved.get("warm", []), {}, {}
+        for entity_id, kind in self.entry.options.get(CONF_SENSORS, {}).items():
+            limit, degrees = WARMEST.get(kind), self._degrees(entity_id)
+            if limit is None:
+                continue
+            if degrees is None:
+                if entity_id in told:
+                    warm[entity_id] = limit
+            elif degrees > limit:
+                since[entity_id] = self._warm.get(entity_id, now)
+                if entity_id in told or now - since[entity_id] >= WARM:
+                    warm[entity_id] = limit
+        self._warm = since
+        if warm:
+            found = sorted(({"name": measured_name(self.hass, i), "limit": limit} for i, limit in warm.items()), key=lambda f: f["name"])
+            self.care.alerts.show("warm", "too_warm", push=not set(warm) <= set(told), found=found)
+        else:
+            self.care.alerts.clear("warm")
+        if sorted(warm) != told:
+            self.saved["warm"] = sorted(warm)
+            self.care.save()
+
+    def _degrees(self, entity_id):
+        state = self.hass.states.get(entity_id)
+        if state is None or state.attributes.get("unit_of_measurement") != UnitOfTemperature.CELSIUS:
+            return None
+        try:
+            return float(state.state)
+        except ValueError:   # unavailable or unknown
+            return None
 
 
 def backup_problem(data, installed, now):

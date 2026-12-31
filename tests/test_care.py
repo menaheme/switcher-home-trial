@@ -169,6 +169,63 @@ class Watches(unittest.IsolatedAsyncioTestCase):
         care.hass.add("light.other", "2", state="on")
         return care
 
+    def cold(self):
+        """A kitchen with two cold ones, a room's clock and one that isn't shown"""
+        care = self.home(**PHONE, sensors={"sensor.fridge": "fridge", "sensor.freezer": "freezer", "sensor.study": "room", "sensor.tank": "none"})
+        for name, state in (("fridge", "4.2"), ("freezer", "-18.5"), ("study", "31"), ("tank", "60")):
+            care.hass.add(f"sensor.{name}", platform="made_up", state=state, friendly_name=f"{name.title()} temperature", unit_of_measurement="°C")
+        return care
+
+    async def test_a_fridge_that_is_too_warm(self):
+        care = self.cold()
+        await care.minutes(10, "watches")
+        self.assertNotIn("warm", care.hass.notes)
+        care.hass.set("sensor.fridge", "9.6")
+        await care.minutes(5, "watches")
+        self.assertNotIn("warm", care.hass.notes)
+        await care.minutes(2, "watches")
+        await care.minutes(1, "alerts")
+        self.assertIn("- Fridge: above \u200e8°", care.hass.notes["warm"][1])
+        self.assertNotIn("Freezer", care.hass.notes["warm"][1])
+        care.hass.set("sensor.fridge", "11")       # still the same alert
+        await care.minutes(10, "watches")
+        await care.minutes(1, "alerts")
+        self.assertEqual(care.pushed, ["A fridge or a freezer is too warm"])
+        care.hass.set("sensor.freezer", "-11.9")   # another one
+        await care.minutes(7, "watches")
+        await care.minutes(1, "alerts")
+        self.assertEqual(len(care.pushed), 2)
+        care.hass.set("sensor.fridge", "8")
+        care.hass.set("sensor.freezer", "-12")
+        await care.minutes(1, "watches")
+        self.assertNotIn("warm", care.hass.notes)
+
+    async def test_a_door_that_was_opened_for_a_moment(self):
+        care = self.cold()
+        for state in ("9.6", "7", "9.6"):
+            care.hass.set("sensor.fridge", state)
+            await care.minutes(4, "watches")
+        self.assertNotIn("warm", care.hass.notes)
+
+    async def test_a_fridge_that_does_not_report(self):
+        care = self.cold()
+        care.hass.set("sensor.fridge", "unavailable")
+        await care.minutes(20, "watches")
+        self.assertNotIn("warm", care.hass.notes)
+        care.hass.set("sensor.fridge", "9.6")
+        await care.minutes(7, "watches")
+        await care.minutes(1, "alerts")
+        care = care.restart()
+        for state in ("unknown", "9.6"):           # nobody knows whether it is cold again
+            care.hass.set("sensor.fridge", state)
+            await care.minutes(7, "watches")
+            await care.minutes(1, "alerts")
+            self.assertIn("warm", care.hass.notes)
+        self.assertEqual(len(care.pushed), 1)
+        care.entry.options["sensors"] = {}         # it isn't a fridge after all
+        await care.minutes(1, "watches")
+        self.assertNotIn("warm", care.hass.notes)
+
     async def test_a_device_that_is_not_connected_for_long(self):
         care = self.home(**PHONE)
         care.hass.set("light.lamp", "unavailable")
@@ -385,6 +442,7 @@ class Texts(unittest.TestCase):
         "offline": {"names": [f"Device {n}" for n in range(20)]},
         "missed": {"found": [{"name": "Lamp", "at": "8:00", "want": want, "why": why} for want in ("on", "off") for why in ("not_connected", "not_switched")]},
         "broken": {"names": ["A"]},
+        "too_warm": {"found": [{"name": "Fridge", "limit": 8}, {"name": "Freezer", "limit": -12}]},
         "guard": {"watching": False, "found": [{"name": "Lamp", "from": "5.3 18:00", "to": to, "want": "on", "fixed": n, "failed": n, "gave_up": n} for to, n in ((None, 0), ("5.3 19:00", 2))]},
         "update_done": {"kind": "core", "old": "1", "new": "2"},
         "test": {},
@@ -421,6 +479,15 @@ class Names(unittest.TestCase):
         self.assertEqual(shown(hass, "light.second"), "Spot")
         light.area_id = None       # its device's name is in front again, as Home Assistant does
         self.assertEqual(shown(hass, "light.second"), "Double switch Spot")
+
+    def test_what_a_thermometer_measures(self):
+        hass, measured = F.Hass(), FILES["names"].measured_name
+        for name, short in (("Fridge temperature", "Fridge"), ("מקרר שמאל טמפרטורה", "מקרר שמאל"), ("fridge_left_temperature", "fridge_left"), ("Attic", "Attic")):
+            hass.add("sensor.one", friendly_name=name)
+            self.assertEqual(measured(hass, "sensor.one"), short)
+        hass.add("sensor.clock", "c", friendly_name="Clock Temperature")
+        hass.entities["sensor.clock"].original_name, hass.entities["sensor.clock"].area_id = "Temperature", "attic"
+        self.assertEqual(measured(hass, "sensor.clock"), "Device c")
 
     def test_others(self):
         hass, shown = F.Hass(), FILES["names"].shown_name

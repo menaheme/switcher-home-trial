@@ -63,6 +63,15 @@ def backup(hebrew, why, last=None):
     return "There is no recent backup", f"{said} {f'The last one: {last}.' if last else 'There is no automatic backup yet.'}\n\nSettings → System → Backups."
 
 
+def too_warm(hebrew, found):
+    """found: [{"name", "limit": °C}]"""
+    said = "מעל" if hebrew else "above"
+    names = lines([f"{f['name']}: {said} \u200e{f['limit']}°" for f in found], hebrew)   # or the minus moves to the other side
+    if hebrew:
+        return "מקרר או מקפיא חם מדי", f"כבר 5 דקות לפחות:\n{names}\n\nכדאי לבדוק שהדלת סגורה."
+    return "A fridge or a freezer is too warm", f"For at least 5 minutes:\n{names}\n\nCheck that the door is closed."
+
+
 def guard(hebrew, found, watching):
     """found: [{"name", "from", "to" or None, "want", "fixed", "failed", "gave_up"}]"""
     def line(f):

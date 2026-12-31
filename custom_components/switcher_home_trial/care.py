@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 from . import guard_steps, timings
 from .alerts import Alerts, dismiss_all
 from .const import (
-    CONF_GUARD, CONF_PHONES, CONF_UPDATES, DOMAIN, GUARD_CHOICES, SIGNAL_GUARD, SIGNAL_UPDATES, UPDATES_CHOICES)
+    CONF_GUARD, CONF_PHONES, CONF_SENSORS, CONF_UPDATES, DOMAIN, GUARD_CHOICES, SENSOR_KINDS, SIGNAL_GUARD, SIGNAL_UPDATES, UPDATES_CHOICES)
 from .guard import Guard
 from .names import shown_name
 from .remote import Remote
@@ -128,6 +128,7 @@ class Care:
             "updates": {"choice": self.updates.choice, "waiting": self.updates.plans, "why": self.updates.why, "current": self.updates.saved["current"],
                         "log": self.updates.saved["log"][-10:]},
             "alerts": {"open": list(saved["open"].values()), "told": saved["told"][-10:]},
+            "sensors": self.entry.options.get(CONF_SENSORS, {}),
         }
 
 
@@ -158,12 +159,13 @@ def ws_get(hass, connection, msg):
     probatio.Optional(CONF_GUARD): probatio.In(GUARD_CHOICES),
     probatio.Optional(CONF_UPDATES): probatio.In(UPDATES_CHOICES),
     probatio.Optional(CONF_PHONES): [str],   # every chosen one
+    probatio.Optional(CONF_SENSORS): {str: probatio.In(SENSOR_KINDS)},   # every one that was decided on
 })
 @websocket_api.require_admin
 @callback
 def ws_save(hass, connection, msg):
     if care := _care(hass, connection, msg):
-        async_choose(hass, care.entry, **{key: msg[key] for key in (CONF_GUARD, CONF_UPDATES, CONF_PHONES) if key in msg})
+        async_choose(hass, care.entry, **{key: msg[key] for key in (CONF_GUARD, CONF_UPDATES, CONF_PHONES, CONF_SENSORS) if key in msg})
         connection.send_result(msg["id"], care.overview())
 
 

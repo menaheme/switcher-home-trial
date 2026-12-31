@@ -12,7 +12,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.util import dt as dt_util
 
 from . import TURN_ON_WITH, day_kinds, guard_rules, timings
-from .const import BOILER_MINUTES, CONF_BOILERS, CONF_GROUPS, CONF_SEASON, SWITCHER
+from .const import BOILER_MINUTES, CONF_BOILERS, CONF_GROUPS, CONF_SEASON, CONF_SENSORS, SWITCHER
 from .days import entity_ids
 from .setup_page import async_known
 from .watches import backup_problem
@@ -46,6 +46,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
         "devices": _devices(hass, entry, label),
         "ac_groups": [[label(i) for i in group[ATTR_ENTITY_ID]] for group in entry.options.get(CONF_GROUPS, [])],
         "season": entry.options.get(CONF_SEASON),
+        "sensors": {label(i): kind for i, kind in entry.options.get(CONF_SENSORS, {}).items()},
         "setup": {key: len(known[key]) for key in ("devices", "skipped", "live")},
         "days": {"today": day_kinds.kind(days.saved, days.today), "chosen": day_kinds.chosen(days.saved, days.today),
                  "added": len(days.saved["added"]), "removed": len(days.saved["removed"])},

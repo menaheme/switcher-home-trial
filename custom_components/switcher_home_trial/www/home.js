@@ -7,6 +7,7 @@
 import { PRODUCT, SWITCHER } from "./discover.js";
 import { GONE, el } from "./page.js";
 import { KIND_ICON, LIVE_STYLE, LivePage, withLive } from "./live.js";
+import { LIMITS, LOW_BATTERY, degreesText } from "./sensors.js";
 import { TALK_LOOK, TALK_TEXT, withTalk } from "./talk.js";
 import { entitiesOf, nowAt } from "./timing-model.js";
 
@@ -23,8 +24,8 @@ const TEXT = withLive({
     ...TALK_TEXT.he,
     title: "הבית", all: "כל הבית", on: "פועל", off: "כבוי", open: "פתוח", closed: "סגור", some: (n, all) => `${n} מתוך ${all}`, notSet: "עוד לא הוגדר", busy: "שולח…",
     noAnswer: "אין תגובה", rejected: "הפקודה נכשלה", empty: "לא נמצאו מכשירי Switcher", by: { room: "לפי חדר", type: "לפי סוג" },
-    types: { lights: "אורות", acs: "מזגנים", power: "דוד ושקעים", covers: "תריסים" }, lightsOn: "אורות דולקים", acsOn: "מזגנים פועלים", lost: "לא מחוברים",
-    room: (n) => `בחדר ${n}°`, left: (n) => (n < 60 ? `עוד ${n} דק׳` : `עוד ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} שע׳`), offAt: (time) => `נכבה ב-${time}`, offAfter: (n) => `נכבה לבד אחרי ${n} דקות`,
+    types: { lights: "אורות", acs: "מזגנים", power: "דוד ושקעים", covers: "תריסים", rooms: "טמפרטורה בחדרים", cold: "מקררים ומקפיאים" }, above: (n) => `מעל ${n}`, battery: (n) => `סוללה ${n}%`, lightsOn: "אורות דולקים", acsOn: "מזגנים פועלים", lost: "לא מחוברים",
+    room: (n) => `בחדר ${n}`, left: (n) => (n < 60 ? `עוד ${n} דק׳` : `עוד ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} שע׳`), offAt: (time) => `נכבה ב-${time}`, offAfter: (n) => `נכבה לבד אחרי ${n} דקות`,
     close: "סגירה", turnOn: "הדלקה", turnOff: "כיבוי", doOpen: "פתיחה", doStop: "עצירה", doClose: "סגירת התריס", mode: "מצב", temperature: "טמפרטורה", colder: "פחות", warmer: "יותר", speed: "מאוורר",
     send: "שליחה למזגן", each: "כל מזגן יידלק לפי ההגדרות שלו", members: "בקבוצה", schedules: "תזמונים", noSchedules: "אין תזמונים", toTimings: "לדף התזמונים", toSetup: "להגדרת הבית",
     guard: { watch: (end) => `שומר שבת וחג עוקב עד ${end}, ולא משנה כלום.`, keep: (end) => `שומר שבת וחג פועל עד ${end}. מכשיר עם תזמון חוזר למצב שהתזמון קבע.` },
@@ -36,8 +37,8 @@ const TEXT = withLive({
     ...TALK_TEXT.en,
     title: "Home", all: "Whole home", on: "On", off: "Off", open: "Open", closed: "Closed", some: (n, all) => `${n} of ${all}`, notSet: "Not set up yet", busy: "Sending…",
     noAnswer: "No response", rejected: "The command failed", empty: "No Switcher devices found", by: { room: "By room", type: "By type" },
-    types: { lights: "Lights", acs: "ACs", power: "Boiler and plugs", covers: "Shutters" }, lightsOn: "Lights on", acsOn: "ACs on", lost: "Not connected",
-    room: (n) => `room ${n}°`, left: (n) => (n < 60 ? `${n} min left` : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} h left`), offAt: (time) => `Turns off at ${time}`, offAfter: (n) => `Turns off by itself after ${n} minutes`,
+    types: { lights: "Lights", acs: "ACs", power: "Boiler and plugs", covers: "Shutters", rooms: "Room temperatures", cold: "Fridges and freezers" }, above: (n) => `above ${n}`, battery: (n) => `battery ${n}%`, lightsOn: "Lights on", acsOn: "ACs on", lost: "Not connected",
+    room: (n) => `room ${n}`, left: (n) => (n < 60 ? `${n} min left` : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} h left`), offAt: (time) => `Turns off at ${time}`, offAfter: (n) => `Turns off by itself after ${n} minutes`,
     close: "Close", turnOn: "Turn on", turnOff: "Turn off", doOpen: "Open", doStop: "Stop", doClose: "Close the shutter", mode: "Mode", temperature: "Temperature", colder: "Lower", warmer: "Higher", speed: "Fan",
     send: "Send to the AC", each: "Each AC turns on as set for it", members: "In this group", schedules: "Schedules", noSchedules: "No schedules", toTimings: "To the timings page", toSetup: "To the home's setup",
     guard: { watch: (end) => `The Shabbat and holiday guard watches until ${end}, and changes nothing.`, keep: (end) => `The Shabbat and holiday guard is on until ${end}. A device with a timing goes back to what the timing set.` },
@@ -52,6 +53,8 @@ const LOOK = `${LIVE_STYLE}${TALK_LOOK}
   .texts .state { flex: initial; font-size: 14px; }
   [data-on="true"] .state { color: var(--primary-color); font-weight: 600; }
   [data-problem] .state { color: var(--error-color, #b42318); }
+  .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 12px; }
+  button.clock { min-height: 44px; margin-block: -10px -2px; padding: 0 8px; border: 0; background: none; font-size: 14px; color: var(--secondary-text-color); }
   .back { position: fixed; inset: 0; z-index: 5; background: rgb(0 0 0 / .45); }
   .sheet { position: fixed; z-index: 6; inset-inline: 0; bottom: 0; max-width: 560px; max-height: 88vh; max-height: 88dvh; margin: 0 auto; padding: 8px 16px calc(20px + env(safe-area-inset-bottom));
     display: grid; gap: 14px; overflow-y: auto; overscroll-behavior: contain; border-radius: 20px 20px 0 0; background: var(--primary-background-color); }
@@ -86,7 +89,7 @@ class Devices extends withTalk(LivePage) {
   }
 
   watched() {
-    return [this.home.season, this.assistant, ...this.items.flatMap((i) => [i.id, i.entity, ...(i.members || []), ...Object.values(this.extras.get(i.id) || {})])].filter(Boolean);
+    return [this.home.season, this.assistant, ...this.items.flatMap((i) => [i.id, i.entity, ...(i.members || []), ...Object.values(this.extras.get(i.id) || {})]), ...this.sensors.flatMap((s) => s.parts)].filter(Boolean);
   }
 
   settle() {
@@ -135,7 +138,9 @@ class Devices extends withTalk(LivePage) {
     const text = item.kind === "cover" ? (on ? t.open : t.closed) : on ? t.on : t.off, more = [];
     if (item.kind === "ac") {
       if (on) more.push([t.modes[MODE[state]], attributes.temperature && !["fan_only", "dry"].includes(state) && t.degrees(attributes.temperature)].filter(Boolean).join(" "));
-      if (attributes.current_temperature) more.push(t.room(attributes.current_temperature));
+      // The room's own thermometer is nearer to people than the one inside the AC
+      const clock = item.area && this.sensors.find((s) => s.kind === "room" && s.area === item.area && s.degrees !== null), inRoom = clock ? clock.degrees : attributes.current_temperature;
+      if (typeof inRoom === "number") more.push(t.room(degreesText(this._hass, inRoom)));
     }
     if (on && this.extras.has(item.id)) more.push(this.powerOf(item), this.minutesLeft(item) && t.left(this.minutesLeft(item)));
     return { on, any: on, text: [item.entity ? text : t.notSet, ...more].filter(Boolean).join(" · ") };
@@ -206,16 +211,65 @@ class Devices extends withTalk(LivePage) {
 
   build() {
     const t = this.t, whole = this.constructor.page, item = this.sheet && this.find(this.sheet.id), season = this.seasonLook();
-    const parts = this.by === "type" && whole
-      ? Object.entries(TYPES).map(([type, kinds]) => [t.types[type], this.items.filter((i) => kinds.includes(i.kind))])
-      : [[t.all, this.home.whole], ...this.home.rooms.map((r) => [r.name || t.noRoom, r.items])];
+    const parts = this.by === "type" && whole ? this.types() : this.rooms();
     const main = el("div", { className: "page main" }, ...(whole ? [...this.header(t.title), ...this.summary(), ...this.guardLine()] : []), ...(season ? [this.seasonRow(season)] : []),
       ...(whole && this.items.length ? [el("div", { className: "chips" }, ...["room", "type"].map((by) => this.chip(`by-${by}`, t.by[by], this.by === by, () => { this.by = by; this.draw(); })))] : []),
-      ...(this.items.length ? parts.filter(([, items]) => items.length).map(([name, items]) => this.section(name, items.map((i) => this.device(i)))) : [el("p", { textContent: t.empty })]));
+      ...(this.items.length ? parts : [el("p", { textContent: t.empty })]));
     if (whole) main.querySelector("header").append(...this.talkButton());
     main.inert = !!(item || this.talk);
     return el("div", {}, main, ...(this.talk ? this.talkSheet() : item ? this.dialog(item) : []));
   }
+
+  types() {
+    const t = this.t, clocks = this.sensors.filter((s) => s.kind === "room"), cold = this.sensors.filter((s) => s.kind !== "room");
+    const alone = (s) => s.area && clocks.filter((c) => c.area === s.area).length === 1;
+    return [...Object.entries(TYPES).map(([type, kinds]) => [t.types[type], this.items.filter((i) => kinds.includes(i.kind)).map((i) => this.device(i))]),
+      [t.types.rooms, clocks.map((s) => this.thermometer(s, alone(s) ? this._hass.areas[s.area].name : s.name))], [t.types.cold, cold.map((s) => this.thermometer(s))],
+    ].filter(([, rows]) => rows.length).map(([title, rows]) => this.section(title, rows));
+  }
+
+  // A room's thermometer is next to the room's name. A room that has nothing else is shown too
+  rooms() {
+    const t = this.t, { areas } = this._hass, whole = this.home.whole.map((i) => this.device(i));
+    return [...(whole.length ? [this.section(t.all, whole)] : []), ...[...Object.keys(areas), null].flatMap((id) => {
+      const items = this.home.rooms.find((r) => r.id === id)?.items || [], sensors = this.sensors.filter((s) => s.area === id), clocks = sensors.filter((s) => id && s.kind === "room");
+      const rows = [...items.map((i) => this.device(i)), ...sensors.filter((s) => !clocks.includes(s)).map((s) => this.thermometer(s))];
+      if (!rows.length && !clocks.length) return [];
+      const section = this.section(id ? areas[id].name : t.noRoom, rows);
+      if (!rows.length) section.lastChild.remove();
+      if (clocks.length) section.prepend(el("div", { className: "head" }, section.firstChild, ...clocks.map((s) => this.clockButton(s, clocks.length > 1))));
+      return [section];
+    })];
+  }
+
+  // What a thermometer shows, with what is wrong in red
+  reading(s) {
+    const t = this.t, { degrees, humidity, battery } = s, limit = LIMITS[s.kind];
+    const wrong = [degrees !== null && degrees > limit && t.above(degreesText(this._hass, limit)), battery !== null && battery < LOW_BATTERY && t.battery(Math.round(battery))].filter(Boolean);
+    const now = degrees === null ? t.gone : [degreesText(this._hass, degrees), humidity !== null && `${Math.round(humidity)}%`].filter(Boolean).join(" · ");
+    return [now, ...wrong.map((text) => el("span", { className: "bad", textContent: ` · ${text}` }))];
+  }
+
+  clockButton(s, named) {
+    const b = this.button(`open-${s.id}`, named ? `${s.name} ` : "", () => this.moreInfo(s.id));
+    b.className = "clock";
+    b.append(...this.reading(s));
+    b.setAttribute("aria-label", `${this.t.temperature}: ${b.textContent}`);
+    return b;
+  }
+
+  thermometer(s, name = s.name) {
+    const open = this.button(`open-${s.id}`, "", () => this.moreInfo(s.id));
+    open.className = "open";
+    open.append(el("span", { className: "circle" }, this.icon(KIND_ICON[s.kind])), el("span", { className: "texts" }, el("b", { className: "name", textContent: name }), el("span", { className: "state" }, ...this.reading(s))));
+    const row = el("div", { className: "item" }, open);
+    row.dataset.row = row.dataset.item = s.id;
+    row.dataset.kind = s.kind;
+    return row;
+  }
+
+  // Home Assistant's own window about an entity, with its history
+  moreInfo(entityId) { this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } })); }
 
   summary() {
     const t = this.t, states = this.items.filter((i) => !i.members).map((i) => ({ i, s: this.stateOf(i) })), count = (kind) => states.filter((x) => x.i.kind === kind && x.s.any).length;

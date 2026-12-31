@@ -6,6 +6,7 @@ import { PRODUCT, SWITCHER, areaOf, dayEntities, nameOf } from "./discover.js";
 import { GONE, PAGE_STYLE, Page, el } from "./page.js";
 import { sameName, suggestRoom } from "./rooms.js";
 import { listAll } from "./schedules.js";
+import { SENSOR_KINDS, degreesText, nameOfSensor, suggestKind, thermometers } from "./sensors.js";
 import { CARE_TEXT, withCare } from "./setup-care.js";
 import { FIRST_TEXT, withFirst } from "./setup-first.js";
 import { createGroup, hide, ownerOf, putInRoom, removeGroup, roomNamed, schedulesOf, setMembers, update } from "./setup-actions.js";
@@ -45,7 +46,9 @@ const TEXT = {
     confirm: (n) => (n === 1 ? "זה המכשיר היחיד, לא חסר כלום" : `כל ${n} המכשירים כאן, לא חסר כלום`), confirmed: "אישרתם שכל המכשירים כאן.",
     namesHelp: "השינויים הם רק ב-Home Assistant. באפליקציה של Switcher שום דבר לא משתנה.",
     name: "שם", room: "חדר", none: "ללא חדר", other: "חדר אחר…", newRoom: "שם החדר החדש", isNewRoom: (n) => `${n} (חדש)`, suggested: "הצעה",
-    save: (n) => (n === 1 ? "שמירת שינוי אחד" : `שמירת ${n} שינויים`), noChanges: "אין שינויים לשמירה", saving: "שומר…", saved: "נשמר",
+    save: (n) => (n === 1 ? "שמירת שינוי אחד" : `שמירת ${n} שינויים`), noChanges: "אין שינויים לשמירה",
+    thermometers: "מדי טמפרטורה", thermometersHelp: "מד של חדר מוצג ליד שם החדר ובמזגן שבו. על מקרר מעל 8° או מקפיא מעל \u200e-12° נשלחת התראה.", measures: "מה הוא מודד",
+    measured: { room: "את החדר", fridge: "מקרר", freezer: "מקפיא", none: "משהו אחר, לא להציג" }, saving: "שומר…", saved: "נשמר",
     find: "איזו מנורה זו?", finding: "המנורה תשנה מצב ל-10 שניות ותחזור. זה יכול לקחת חצי דקה.", found: "המנורה שינתה מצב וחזרה.",
     linked: (n) => `גם ${n} שינתה מצב. האם זה מתג נוסף של אותה מנורה?`, linkedYes: "כן, להציג פעם אחת", no: "לא", yes: "כן",
     hidden: "מתגים נוספים, לא מוצגים", show: "להציג שוב",
@@ -107,7 +110,9 @@ const TEXT = {
     confirm: (n) => (n === 1 ? "This is the only device, nothing is missing" : `All ${n} devices are here, nothing is missing`), confirmed: "You confirmed that all devices are here.",
     namesHelp: "This changes names only in Home Assistant. Nothing changes in the Switcher app.",
     name: "Name", room: "Room", none: "No room", other: "Another room…", newRoom: "Name of the new room", isNewRoom: (n) => `${n} (new)`, suggested: "suggested",
-    save: (n) => (n === 1 ? "Save 1 change" : `Save ${n} changes`), noChanges: "Nothing to save", saving: "Saving…", saved: "Saved",
+    save: (n) => (n === 1 ? "Save 1 change" : `Save ${n} changes`), noChanges: "Nothing to save",
+    thermometers: "Thermometers", thermometersHelp: "A room's is shown next to the room's name and on its AC. You are told about a fridge above 8° or a freezer above -12°.", measures: "What it measures",
+    measured: { room: "The room", fridge: "A fridge", freezer: "A freezer", none: "Something else, don't show it" }, saving: "Saving…", saved: "Saved",
     find: "Which lamp is this?", finding: "The lamp switches for 10 seconds, and then back. This can take half a minute.", found: "The lamp switched, and switched back.",
     linked: (n) => `${n} switched too. Is it another wall switch of the same lamp?`, linkedYes: "Yes, show the lamp once", no: "No", yes: "Yes",
     hidden: "Extra wall switches, not shown", show: "Show again",
@@ -331,7 +336,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     if (step === "care") return this.careDone;
     if (step === "remote") return this.remoteDone;
     if (!this.items.length) return false;
-    if (step === "names") return this.named().every((i) => ownerOf(this._hass, i.id).area) && !this.changes().length;
+    if (step === "names") return this.named().every((i) => ownerOf(this._hass, i.id).area) && !this.changes(this.named()).length;
     if (step === "acs") return this.acs.every((ac) => this.acLook(ac).done);
     return !this.suggestions().some((s) => !s.skipped) && !this.misfits().length;
   }
@@ -357,6 +362,14 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
 
   named() { return this.items.filter((i) => KINDS.includes(i.kind)); }
 
+  // Empty until it is known what was chosen for them
+  thermometers() { return this.care?.sensors ? thermometers(this._hass).map((id) => ({ id })) : []; }
+
+  measuresOf(id) {
+    const chosen = this.drafts.get(id)?.measures || this.care.sensors[id];
+    return chosen ? { value: chosen } : { value: suggestKind(this._hass, id), suggested: true };
+  }
+
   draft(id, change) { this.drafts.set(id, { ...this.drafts.get(id), ...change }); }
 
   // The room as the page shows it: "" (none), a room's ID, "new:<name>", or "other" while its name is still empty
@@ -372,10 +385,13 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     return suggested ? { value: suggested.id || NEW + suggested.new, suggested: true } : { value: "" };
   }
 
-  changes() {
-    return this.named().flatMap(({ id }) => {
+  // A thermometer that isn't shown stays as it is
+  changes(items = [...this.named(), ...this.thermometers()]) {
+    return items.flatMap(({ id, kind }) => {
       const owner = ownerOf(this._hass, id), typed = this.drafts.get(id)?.name?.trim(), room = this.roomOf(id, owner).value;
-      const change = {};
+      const change = {}, { value: measures, suggested } = kind ? {} : this.measuresOf(id);
+      if (measures && measures !== this.care.sensors[id] && !(suggested && measures === "none")) change.measures = measures;
+      if (measures === "none") return change.measures ? [{ id, ...change }] : [];
       if (typed !== undefined && typed !== owner.name && (typed || owner.name !== owner.original)) change.name = typed || null;
       if (room !== OTHER && room !== (this._hass.areas[owner.area] ? owner.area : "")) change.room = room;
       return Object.keys(change).length ? [{ id, ...change }] : [];
@@ -384,8 +400,9 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
 
   saveNames() {
     return this.run("names", async () => {
-      const rooms = new Map(), saved = new Set();
-      for (const { id, name, room } of this.changes()) {
+      const rooms = new Map(), saved = new Set(), changes = this.changes(), measures = changes.filter((c) => c.measures).map((c) => [c.id, c.measures]);
+      if (measures.length) await this.askCare({ type: `${PRODUCT}/care/save`, sensors: { ...this.care.sensors, ...Object.fromEntries(measures) } });
+      for (const { id, name, room } of changes) {
         this.problems.delete(id);
         try {
           const change = name === undefined ? {} : { name };
@@ -657,6 +674,8 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
           this.button(`show-${id}`, t.show, () => this.run(`hide-${id}`, () => hide(this._hass, id, false)), { busy: this.working.has(`hide-${id}`) })),
         ...this.problem(`hide-${id}`)))));
     }
+    const measuring = this.thermometers();
+    if (measuring.length) parts.push(this.section(t.thermometers, [this.row("thermometers", el("p", { className: "soft", textContent: t.thermometersHelp })), ...measuring.map(({ id }) => this.measureRow(id))]));
     const n = this.changes().length, saving = this.working.has("names");
     const save = el("div", { className: "save" }, this.button("save", saving ? t.saving : n ? t.save(n) : t.noChanges, () => this.saveNames(), { main: true, disabled: !n && !saving, busy: saving }));
     save.dataset.part = "save";
@@ -686,11 +705,21 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     return row;
   }
 
+  measureRow(id) {
+    const t = this.t, owner = ownerOf(this._hass, id), draft = this.drafts.get(id) || {}, { value, suggested } = this.measuresOf(id), { state } = this._hass.states[id];
+    // Whole degrees: each change draws the page again, which closes an open list
+    const now = GONE.includes(state) ? t.gone : degreesText(this._hass, Number(state), 0);
+    const choice = this.choice(`measures-${id}`, suggested ? `${t.measures} (${t.suggested})` : t.measures, SENSOR_KINDS.map((k) => [k, t.measured[k]]), value, (measures) => this.draft(id, { measures }));
+    const name = el("label", {}, t.name, this.input(`name-${id}`, owner.name, draft.name, (text) => this.draft(id, { name: text }), { placeholder: owner.original }));
+    return this.row(id, el("div", { className: "line" }, el("span", { className: "name", textContent: nameOfSensor(this._hass, id) }), el("span", { className: "state", textContent: now })),
+      choice, ...(value === "none" ? [] : [el("div", { className: "fields" }, name, this.roomField(id, owner, draft))]), ...this.problem(id));
+  }
+
   roomField(id, owner, draft) {
     const t = this.t, { value, suggested } = this.roomOf(id, owner), typing = draft.room === OTHER;
     const chosen = typing ? OTHER : value;
     // New rooms of other rows are offered here too, so a room for several devices is typed once
-    const fresh = new Set(this.named().map((i) => this.roomOf(i.id).value).filter((v) => v.startsWith(NEW)));
+    const fresh = new Set([...this.named(), ...this.thermometers().filter((i) => this.measuresOf(i.id).value !== "none")].map((i) => this.roomOf(i.id).value).filter((v) => v.startsWith(NEW)));
     if (chosen.startsWith(NEW)) fresh.add(chosen);
     const options = [["", t.none], ...Object.values(this._hass.areas).map((a) => [a.area_id, a.name]),
       ...[...fresh].sort().map((v) => [v, t.isNewRoom(v.slice(NEW.length))]), [OTHER, t.other]];

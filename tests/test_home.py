@@ -125,6 +125,56 @@ class Home(browser.PageTest):
         self.at("by-room").click()
         self.assertEqual(titles()[0], "Whole home")
 
+    # --- thermometers ---
+
+    def head(self, area):
+        return self.page.locator(".head").filter(has=self.page.locator("h3", has_text=area))
+
+    def test_thermometers_by_room(self):
+        for language, room, above, battery, gone in (("en", "room", "above 8°", "battery 14%", "Not connected"), ("he", "בחדר", "מעל 8°", "סוללה 14%", "לא מחובר")):
+            with self.subTest(language):
+                home, chosen = homes.measured(language)
+                self.show(home, care={"sensors": chosen})
+                self.assertEqual(self.head(home.t("עליית גג", "Attic")).locator("button").inner_text(), "23.4° · 48%")
+                self.assertEqual(self.head(home.t("מרתף", "Cellar")).locator("button").inner_text(), f"24.1° · 51% · {battery}")
+                self.assertEqual(self.head(home.t("גינה", "Garden")).locator("button").inner_text(), gone)
+                self.assertEqual(self.head(home.t("מסדרון", "Hallway")).locator("xpath=..").locator(".list").count(), 0)     # it has nothing else
+                self.assertIn(f"{room} 24.1°", self.row("climate.cellar_ac").inner_text())       # its room's, not its own
+                self.assertIn(f"{room} 26°", self.row("climate.garden_ac").inner_text())         # its own, when the room's doesn't report
+                self.assertIn(f"9.6° · {above}", self.row("sensor.fridge_temperature").inner_text())
+                self.assertRegex(self.row("sensor.freezer_temperature").inner_text(), r"\n\u200e?-18.5°$")
+                self.assertEqual(self.row("sensor.freezer_temperature").locator(".bad, .sw").count(), 0)
+                self.assertEqual(self.row("sensor.tank_temperature").count(), 0)
+                width, screen = self.js("() => [document.documentElement.scrollWidth, innerWidth]")
+                self.assertLessEqual(width, screen)
+                self.shot(f"home-thermometers-{language}")
+        self.set(sensor__cellar_clock_temperature="25.3")
+        self.assertIn("בחדר 25.3°", self.row("climate.cellar_ac").inner_text())
+
+    def test_thermometers_by_type(self):
+        home, chosen = homes.measured("en")
+        self.show(home, care={"sensors": chosen})
+        self.at("by-type").click()
+        self.assertEqual(self.page.locator("h3").all_inner_texts(), ["Lights", "ACs", "Boiler and plugs", "Shutters", "Room temperatures", "Fridges and freezers"])
+        self.assertEqual(self.page.locator("[data-kind=room] .name").all_inner_texts(), ["Attic", "Cellar", "Garden", "Hallway"])     # by the room, not "Clock"
+        self.assertEqual(self.page.locator("[data-kind=fridge] .name, [data-kind=freezer] .name").all_inner_texts(), ["Fridge", "Freezer"])
+        self.shot("home-thermometers-by-type-en")
+
+    def test_a_thermometer_opens_its_history(self):
+        home, chosen = homes.measured("en")
+        self.show(home, care={"sensors": chosen})
+        self.js("() => { window.opened = []; addEventListener('hass-more-info', (e) => opened.push(e.detail.entityId)); }")
+        self.at("open-sensor.attic_clock_temperature").click()
+        self.at("open-sensor.fridge_temperature").click()
+        self.assertEqual(self.js("() => opened"), ["sensor.attic_clock_temperature", "sensor.fridge_temperature"])
+        self.assertEqual((self.calls(), self.sheet.count()), ([], 0))
+
+    def test_only_what_was_chosen_is_shown(self):
+        home, _ = homes.measured("en")
+        self.show(home)
+        self.assertEqual(self.page.locator(".head, [data-row^='sensor.']").count(), 0)
+        self.assertIn("room 26°", self.row("climate.cellar_ac").inner_text())
+
     # --- the sheet ---
 
     def test_open_and_close(self):

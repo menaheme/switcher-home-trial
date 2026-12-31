@@ -4,6 +4,7 @@
 import { dayEntities, nameOf } from "./discover.js";
 import { GONE, Page, el } from "./page.js";
 import { listAll } from "./schedules.js";
+import { sensorsOf } from "./sensors.js";
 import { SPECIAL, daysBetween, daysOf, nextRun, nowAt, onceOn, readTime, sunOf } from "./timing-model.js";
 
 const HOME = "switcher_home_trial/home";
@@ -30,6 +31,13 @@ export class LivePage extends Page {
 
   get zone() { return this._hass.config.time_zone; }
   get hasScheduler() { return this._hass.config.components.includes("scheduler"); }
+
+  // The thermometers that are shown. What was chosen can be known later than the states
+  get sensors() {
+    const hass = this._hass, chosen = this.known?.sensors;
+    if (this.measured?.hass !== hass || this.measured.chosen !== chosen) this.measured = { hass, chosen, all: chosen ? sensorsOf(hass, chosen) : [] };
+    return this.measured.all;
+  }
 
   // Before anything is drawn for a change
   settle() {}
@@ -229,7 +237,8 @@ export class LivePage extends Page {
   }
 }
 
-export const KIND_ICON = { light: "lightbulb-outline", light_group: "lightbulb-group-outline", ac: "air-conditioner", ac_group: "air-conditioner", boiler: "water-boiler", plug: "power-plug-outline", cover: "window-shutter" };
+export const KIND_ICON = { light: "lightbulb-outline", light_group: "lightbulb-group-outline", ac: "air-conditioner", ac_group: "air-conditioner", boiler: "water-boiler", plug: "power-plug-outline", cover: "window-shutter",
+  room: "thermometer", fridge: "fridge-outline", freezer: "snowflake" };
 
 export const LIVE_STYLE = `
   .item { --dev: #64748b; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-inline-end: 6px; }
@@ -238,6 +247,8 @@ export const LIVE_STYLE = `
   [data-kind^="ac"] { --dev: #0e7490; }
   [data-kind="boiler"] { --dev: #c2410c; }
   [data-kind="plug"] { --dev: #7c3aed; }
+  [data-kind="room"] { --dev: #0f766e; }
+  [data-kind="fridge"], [data-kind="freezer"] { --dev: #2563eb; }
   .open { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: none; text-align: start; }
   div.open { cursor: default; }
   .open:focus-visible { outline-offset: -2px; }

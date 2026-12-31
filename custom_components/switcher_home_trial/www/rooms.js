@@ -47,6 +47,8 @@ function match(name, phrase) {
   return found ? words.join(" ").length : 0;
 }
 
+export const mentions = (name, phrase) => match(wordsOf(name), phrase) > 0;
+
 function best(items, score) {
   let found = null, top = 0;
   for (const item of items) {
