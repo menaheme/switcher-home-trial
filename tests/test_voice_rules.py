@@ -25,6 +25,20 @@ class Switching(V.Sentences):
             תדליק את האור במרתף ואת המזגן בגינה = say one
             אפשר לכבות את המזגן במרתף בבקשה? = off cellar_ac""")
 
+    def test_a_room_without_one(self):
+        """Home Assistant's own assistant is asked first about a light: that room may have one that isn't a Switcher"""
+        home = homes.one_light("he")
+        home.room("store", "מחסן", "store")
+        self.check(home, """
+            תדליק את האור במחסן = HA, or say none_there light [מחסן]
+            האם האור במחסן דולק? = HA, or say none_there light [מחסן]
+            מתי האור במחסן נדלק? = HA, or say none_there light [מחסן]
+            תדליק את האור במחסן כל יום ב-19:00 = HA, or say none_there light [מחסן]""")
+        self.check(homes.big(), """
+            תדליק את המזגן בחדר אורחים = say none_there ac [חדר אורחים]
+            תדליק את המזגן בחדר אורחים ב-19:00 = say none_there ac [חדר אורחים]
+            תדליק את הדוד בגינה = say not_there""")
+
     def test_everything(self):
         self.check(homes.big(), """
             תכבה את כל המזגנים = off 8 things

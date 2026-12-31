@@ -70,7 +70,7 @@ class Look:
 
 @dataclass(frozen=True)
 class Kept:
-    needs: str                 # "which", "room", "what", "verb" or "degrees"; of a timing also "hour", "part", "often" or "yes"
+    needs: str                 # "which", "room", "what", "verb" or "degrees"; of a timing also "one", "hour", "part", "often" or "yes"
     verb: str | None
     families: frozenset = frozenset()
     rooms: frozenset = frozenset()
@@ -92,6 +92,8 @@ class Ask:
 class Say:
     why: str
     words: str = ""
+    family: str | None = None  # that isn't in the room that `words` has
+    others: bool = False       # Home Assistant's own assistant is asked first: it may know one that isn't a Switcher
 
 
 # --- words ---
@@ -312,6 +314,11 @@ class Sentence:
             at.append(place)
         return frozenset(at)
 
+    def is_only(self, name):
+        """Whether the sentence is this name and nothing else"""
+        said, wanted = [n for n in range(len(self.words)) if not self._in(n, FILLERS)], _name_words(name)
+        return len(said) == len(wanted) and all(self.forms[n] & _name_forms(w) for n, w in zip(said, wanted))
+
     # --- numbers, times and settings ---
 
     def _numbers(self):
@@ -527,6 +534,10 @@ def _reply(s, kept):
         numbers = s.read_time()
         s.read_settings(numbers)
         return _command(_among(s, kept), [ON]) if "temperature" in s.settings and not s.rest() and not s.later else None
+    whole = [t for t in s.things if kept.among and any(s.is_only(name) for name in t.names)]
+    if len(whole) == 1:                              # "the lamp", of a lamp and a spotlight
+        s.named = {frozenset(range(len(s.words))): whole}
+        s.use(range(len(s.words)))
     asked_for = kept.families or {t.family for t in s.things}
     if not (s.named or s.rooms or s.every or s.families) and not s.partly(s.rest() or [0], s.things):
         return None
@@ -655,6 +666,9 @@ def _of_family(s, verb, family, rest, asking):
         singles = [t for t in found if not t.is_group]
         return found if len(found) == 1 else singles if asking or s.every or s.many or s.together else _which(s, verb, found)
     found = s.in_rooms([t for t in all_of_it if not t.is_group])
+    if not found and s.rooms:
+        rooms = [names[0] for room, names in s.home.rooms.items() if room in s.rooms]
+        return Say("none_there", ", ".join(rooms), family, others=family not in GUARDED)
     if not found:
         return Say("not_there") if family in GUARDED else None
     if len(found) == 1 or asking or s.every or (s.rooms and (s.many or s.together)):
@@ -669,6 +683,11 @@ def _of_family(s, verb, family, rest, asking):
 
 def _which(s, verb, things):
     return Ask(Kept("which", verb, among=tuple(t.id for t in things)), tuple(things))
+
+
+def _unanswered(s, things):
+    """`things`: what _targets has instead of them"""
+    return things if isinstance(things, Say) and things.why == "none_there" else s.lost(s.rest())
 
 
 def question(words, home):
@@ -687,7 +706,7 @@ def question(words, home):
         if how_long and not (until and changes) or until and any(n + 1 in when for n in until):
             to = OFF                                 # "how long is it still on", "until when"
         things = _targets(s, None, asking=True) if s.named or s.families or s.rest() or s.rooms else None
-        return Look("when", tuple(things), to) if isinstance(things, list) else s.lost(s.rest())
+        return Look("when", tuple(things), to) if isinstance(things, list) else _unanswered(s, things)
     if warmth:
         s.families = frozenset([AC])
         things = _targets(s, None, asking=True) if any(t.family == AC for t in s.things) else None
@@ -700,7 +719,7 @@ def question(words, home):
         return Look("list", tuple(t for t in s.in_rooms(s.things) if not t.is_group and t.family in families), to or ON)
     things = _targets(s, None, asking=True)
     if not isinstance(things, list):
-        return s.lost(s.rest())
+        return _unanswered(s, things)
     if any_of(WHAT):
         inside = {m for t in things for m in t.members}
         things = [t for t in s.things if not t.is_group and (t in things or t.id in inside)] or things

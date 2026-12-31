@@ -85,7 +85,7 @@ def shown(found):
         return "HA"
     name = type(found).__name__.lower()
     if name == "say":
-        return " ".join(["say", found.why, *([f"[{found.words}]"] if found.words else [])])
+        return " ".join([*(["HA, or"] if found.others else []), "say", found.why, *([found.family] if found.family else []), *([f"[{found.words}]"] if found.words else [])])
     if name == "save":
         return "save"
     if name == "ask" and found.kept.do:

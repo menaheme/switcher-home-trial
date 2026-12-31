@@ -32,6 +32,7 @@ PARALLEL_UPDATES = 0
 REPLY_WITHIN = 300   # seconds, as Home Assistant keeps a conversation
 COVER_ACTION = {OPEN: "open_cover", CLOSE: "close_cover", voice_rules.STOP: "stop_cover"}
 NO_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
+NOT_KNOWN = (intent.IntentResponseErrorCode.NO_INTENT_MATCH, intent.IntentResponseErrorCode.NO_VALID_TARGETS)   # to Home Assistant's own assistant
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -58,10 +59,12 @@ class Voice(conversation.ConversationEntity):
         kept, _ = self._asked.pop(talk, (None, 0))
         home, hebrew = self._home(), voice_texts.in_hebrew(user_input.text, user_input.language)
         found = voice_timing.understand(user_input.text, home, kept)
-        if found is None:
-            return await conversation.async_converse(
+        if found is None or isinstance(found, Say) and found.others:
+            result = await conversation.async_converse(
                 self.hass, user_input.text, talk, user_input.context, language="he" if hebrew else user_input.language,
                 agent_id=conversation.HOME_ASSISTANT_AGENT, device_id=user_input.device_id, satellite_id=user_input.satellite_id)
+            if found is None or result.response.error_code not in NOT_KNOWN:
+                return result
         said, kept = await self._answer(found, home, hebrew, user_input.context)
         if kept:
             self._asked[talk] = kept, now
@@ -77,7 +80,7 @@ class Voice(conversation.ConversationEntity):
         if isinstance(found, Look):
             return self._look(found, home, hebrew), None
         if isinstance(found, Say):
-            return voice_texts.refuse(hebrew, found.why, found.words), None
+            return voice_texts.refuse(hebrew, found.why, found.words, found.family), None
         if isinstance(found, Save) or found.kept.do:
             return await self._timing(found.kept, home, hebrew, context, save=isinstance(found, Save))
         rooms = [home.rooms[r][0] for r in found.kept.rooms]
@@ -203,7 +206,7 @@ class Voice(conversation.ConversationEntity):
         except HomeAssistantError as err:
             _LOGGER.warning("A timing asked by voice wasn't saved: %s", err)
             return voice_texts.refuse(hebrew, "save_failed")
-        return voice_texts.saved(hebrew, plan.start if plan.start != kept.plan.start else None, now.date())
+        return voice_texts.saved(hebrew, plan.start if plan.start != kept.plan.start else None, now.date(), once=bool(plan.once))
 
     def _day_type(self):
         return entity_ids(self.hass, self.entry).get("day_type")

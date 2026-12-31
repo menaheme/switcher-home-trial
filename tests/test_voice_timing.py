@@ -110,6 +110,20 @@ class Hebrew(V.Sentences):
             תדליק את הדוד בשבע בבוקר = yes: on heater @ 07:00
             > תכבה את הדוד = off heater""")
 
+    def test_which_of_a_room_with_a_group(self):
+        """The group is one of the answers, also with a light from elsewhere. When it is the same lights, it is what was meant."""
+        home = homes.big()
+        home.group("light.reading", "group", "פינת קריאה", ["light.library_lamp", "light.garden_lamp"], area="library")
+        self.check(home, """
+            תדליק את האור בספרייה ב-19:00 = ask one on
+            > המנורה = yes: on library_lamp @ 19:00
+            תדליק את האור בספרייה ב-19:00 = ask one on
+            > פינת קריאה = yes: on reading @ 19:00
+            > מחר = yes: on reading @ 19:00 +1d""")
+        home.group("light.both", "group", "שתיהן", ["light.library_lamp", "light.shade_spot"])
+        self.check(home, """
+            תדליק את האור בספרייה ב-19:00 = yes: on both @ 19:00""")
+
     def test_which_device_and_what_is_not_a_timing(self):
         self.check(homes.big(), """
             תדליק את המזגן בשבע בערב = ask room on
@@ -121,6 +135,10 @@ class Hebrew(V.Sentences):
             תכבה את המזגנים למעלה כל לילה ב-02:00 = yes: off upper_acs @ 02:00 daily
             תכבה הכל ב-23:00 = say one_device
             תכבה את האורות במרתף ובגינה ב-23:00 = say one_device
+            תדליק את האור בספרייה ב-19:00 = ask one on
+            > כולם = say one_device
+            תדליק את האור בספרייה כל יום ב-19:00 = ask one on
+            > הספוט = yes: on shade_spot @ 19:00 daily
             תדליק את הדוד בתוך שעה = say later
             תדליק את הדוד לפני שש = say later
             תדליק את האור במרתף אחרי שבת = say later

@@ -41,6 +41,11 @@ class Asking(unittest.TestCase):
         self.assertEqual(T.ask(True, "which", "on", [("light", "חלון"), ("light", "קיר")]), "איזה אור? חלון או קיר?")
         self.assertEqual(T.ask(False, "which", "on", [("light", "A"), ("ac", "B"), ("ac", "C")]), "Which one? A, B or C?")
         self.assertEqual(T.ask(True, "which", "on", [("light", str(n)) for n in range(9)]), "איזה אור?")
+        self.assertEqual(T.ask(True, "one", "on", [("light", "חלון"), ("light", "קיר")]), "תזמון הוא של מכשיר אחד או של קבוצה אחת. איזה אור? חלון או קיר?")
+        self.assertEqual(T.ask(False, "one", "on", [("light", "A"), ("light", "B")]), "A timing is for one device or one group. Which light? A or B?")
+
+    def test_none_in_that_room(self):
+        self.assertEqual([T.refuse(h, "none_there", "Study", "light") for h in (True, False)], ['לא מצאתי אור ב"Study".', 'I found no light in "Study".'])
 
     def test_the_rest(self):
         self.assertEqual(T.ask(True, "verb", None, [LAMP]), "מה לעשות? להדליק או לכבות: מנורה?")
@@ -104,6 +109,8 @@ class Timings(unittest.TestCase):
     def test_it_was_saved(self):
         self.assertEqual(T.saved(False, None, THURSDAY), "Saved. It is on the timings page, and can be changed there.")
         self.assertEqual(T.saved(True, THURSDAY + timedelta(1), THURSDAY), "נשמר. מתחיל מחר. אפשר לראות ולשנות בדף התזמונים.")
+        self.assertEqual([T.saved(h, None, THURSDAY, once=True) for h in (True, False)],
+                         ["נשמר. אפשר לראות ולמחוק בדף התזמונים.", "Saved. It is on the timings page, and can be deleted there."])
 
     def test_a_day_with_its_date(self):
         for days, hebrew, english in ((0, "היום", "today"), (1, "מחר", "tomorrow"), (2, "בשבת 2/1", "on Saturday 2/1"), (3, "ביום ראשון 3/1", "on Sunday 3/1")):

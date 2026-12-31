@@ -126,6 +126,8 @@ def done(hebrew, verb, found, failed, settings=None, minutes=None, less=False):
 def ask(hebrew, needs, verb, found, rooms=()):
     """The question back. found: [(family, name)] that it can be, or that it is about; rooms: the names of those that were said"""
     names, families = [name for _, name in found], {family for family, _ in found}
+    if needs == "one":
+        return f"{'תזמון הוא של מכשיר אחד או של קבוצה אחת.' if hebrew else 'A timing is for one device or one group.'} {ask(hebrew, 'which', verb, found)}"
     if needs == "which":
         one = _in(FAMILY[families.pop()], hebrew)[0] if len(families) == 1 else None
         question = (f"איזה {one}?" if one else "למה הכוונה?") if hebrew else (f"Which {one}?" if one else "Which one?")
@@ -219,10 +221,12 @@ def starts(hebrew, first, today):
     return f" מתחיל {day(hebrew, first, today)}." if hebrew else f" It starts {day(hebrew, first, today)}."
 
 
-def saved(hebrew, first, today):
-    """first: the day it starts, when that wasn't said yet"""
+def saved(hebrew, first, today, once=False):
+    """first: the day it starts, when that wasn't said yet. The timings page can't change one for once."""
     said = "נשמר." if hebrew else "Saved."
-    return f"{said}{starts(hebrew, first, today)} {'אפשר לראות ולשנות בדף התזמונים.' if hebrew else 'It is on the timings page, and can be changed there.'}"
+    then = ("ולמחוק", "deleted") if once else ("ולשנות", "changed")
+    there = f"אפשר לראות {then[0]} בדף התזמונים." if hebrew else f"It is on the timings page, and can be {then[1]} there."
+    return f"{said}{starts(hebrew, first, today)} {there}"
 
 
 def not_done(hebrew, name, why):
@@ -258,7 +262,11 @@ def _short(hebrew, days):
     return ", ".join("–".join(_in(SHORT[d], hebrew) for d in (run[0], run[-1])) if len(run) > 2 else ", ".join(_in(SHORT[d], hebrew) for d in run) for run in runs)
 
 
-def refuse(hebrew, why, words=""):
+def refuse(hebrew, why, words="", family=None):
+    """family: of "none_there", and then `words` are the rooms"""
+    if why == "none_there":
+        one = _in(FAMILY[family], hebrew)[0]
+        return f"לא מצאתי {one} ב\"{words}\"." if hebrew else f"I found no {one} in \"{words}\"."
     if why == "not_understood":
         what = f": \"{words}\"" if words else ""
         return f"לא הבנתי{what}. לא עשיתי כלום." if hebrew else f"I didn't understand{what}. Nothing was done."

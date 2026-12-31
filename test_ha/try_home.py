@@ -649,6 +649,9 @@ async def speaking(ha, acs):
         await did(f"{what}, by someone who may only look", text, [], "לא הצלחתי", who=reader)
     said, question, _ = await say(ha, "what time is it", language="en")
     check("Home Assistant's own assistant gets the rest", (any(c.isdigit() for c in said or "") or said, question), (True, False))
+    room = await ha.ws(type="config/area_registry/create", name="מחסן")
+    await did("a light in a room without one", "תדליק את האור במחסן", [], 'לא מצאתי אור ב"מחסן"')
+    await ha.ws(type="config/area_registry/delete", area_id=room["area_id"])
 
     async def hidden():
         return [e["entity_id"] for e in await ha.ws(type="config/entity_registry/list") if e["options"].get("conversation", {}).get("should_expose") is False]

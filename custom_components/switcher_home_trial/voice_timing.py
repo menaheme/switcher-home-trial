@@ -3,7 +3,8 @@
 understand() is what conversation.py asks. It takes the words about time out of the sentence, voice_rules.py says what the rest asks,
 and together they are a timing. A sentence that says nothing about time is only voice_rules.py's, and is done now. The answers are
 those of voice_rules.py, and
-    Ask    with `needs` "hour", "part" (6:00 or 18:00), "often" (once or every week) or "yes" (all is known: read it back)
+    Ask    with `needs` "one" (which of a room's), "hour", "part" (6:00 or 18:00), "often" (once or every week) or "yes" (all is
+           known: read it back)
     Save   the reply was yes
 
 A timing is saved only after a yes. A word about time that isn't understood stays in the sentence, and voice_rules.py stops there.
@@ -15,8 +16,8 @@ from dataclasses import dataclass, replace
 
 from . import voice_rules
 from .voice_rules import (
-    AC, BOTH, COOL, DEGREES, FILLERS, FIRST_LETTERS, HALF, HEAT, HOUR, HOURS, MINUTES, NO, OFF, ON, QUARTER, STOP, TEENS, TEN, TENS, TWO_HOURS, UNITS, VERBS,
-    Ask, Do, Kept, Say, Sentence, _dict, _set, split)
+    AC, BOTH, COOL, DEGREES, FILLERS, FIRST_LETTERS, HALF, HEAT, HOUR, HOURS, MINUTES, MOST_CHOICES, NO, OFF, ON, QUARTER, STOP, TEENS, TEN, TENS, TWO_HOURS,
+    UNITS, VERBS, Ask, Do, Kept, Say, Sentence, _dict, _set, split)
 
 CLOCK, SUNSET, SUNRISE, WAIT = "clock", "sunset", "sunrise", "wait"
 DAY = 1440
@@ -666,7 +667,7 @@ def _replied(words, home, kept):
             found, when = voice_rules.reply(words, home, kept), kept.when
         else:
             found, when = voice_rules.reply(times.rest(), home, kept), _merged(kept.when, times.when, kept.needs) if kept.when else times.when
-        return _timed(found, when, home) if when else found
+        return _timed(found, when, home, asked=kept.needs == "one") if when else found
     if kept.needs == "yes":
         if any(w in YES for w in words) and all(w in YES or w in FILLERS for w in words):
             return Save(kept)
@@ -695,8 +696,8 @@ def _merged(old, new, needs):
     return merged
 
 
-def _timed(found, when, home):
-    """What the rest of the sentence asks, at that time"""
+def _timed(found, when, home, asked=False):
+    """What the rest of the sentence asks, at that time. `asked`: which one was asked already"""
     if isinstance(found, Ask):
         return replace(found, kept=replace(found.kept, when=when))
     if not isinstance(found, Do):
@@ -705,8 +706,11 @@ def _timed(found, when, home):
         return Say("later")
     if found.verb == STOP:
         return Say("not_so")
-    thing = _one(found.things, home)
-    return _next(replace(found, things=(thing,)), when) if thing else Say("one_device")
+    if thing := _one(found.things, home):
+        return _next(replace(found, things=(thing,)), when)
+    if asked or not (choices := _choices(found.things, home)):
+        return Say("one_device")
+    return Ask(Kept("one", found.verb, among=tuple(t.id for t in choices), settings=found.settings, when=when), choices)
 
 
 def _one(things, home):
@@ -715,6 +719,16 @@ def _one(things, home):
         return things[0]
     ids = {t.id for t in things}
     return next((t for t in home.things if t.is_group and set(t.members) == ids), None)
+
+
+def _choices(things, home):
+    """Those of one kind in one room, with the groups there; none when it is about more than that, or there are too many"""
+    if len({(t.family, t.area) for t in things}) > 1 or things[0].area is None:
+        return ()
+    ids = {t.id for t in things}
+    found = tuple(t for t in home.things if t.id in ids or t.is_group and t.family == things[0].family and (
+        t.area == things[0].area or t.members and set(t.members) <= ids))
+    return found if len(found) <= MOST_CHOICES else ()
 
 
 def _next(do, when):
