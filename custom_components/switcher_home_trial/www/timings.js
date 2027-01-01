@@ -8,7 +8,7 @@
 import { COMMON, GONE, el } from "./page.js";
 import { KIND_ICON, LIVE, LIVE_STYLE, LivePage, eventDays, holidaysAhead, withLive } from "./live.js";
 import { deleteSchedule, saveSchedule, setEnabled, startOn } from "./schedules.js";
-import { SPECIAL, WEEK, addDays, barOf, daysOf, entitiesOf, inSlotNow, nextRun, onceOn, read, runsOnKind, slotMinutes, turnsOff, write, wrong } from "./timing-model.js";
+import { SPECIAL, WEEK, addDays, barOf, daysOf, entitiesOf, inSlotNow, nextRun, onceOn, read, runsOnKind, slotMinutes, thingsOf, turnsOff, write, wrong } from "./timing-model.js";
 
 const TABS = { week: [], shabbat: ["shabbat_eve", "shabbat"], holiday: ["holiday_eve", "holiday"], calendar: null };
 const SHOWN = 3;   // of a group's devices, before "more"
@@ -212,7 +212,7 @@ class Timings extends LivePage {
       const found = all.filter((x) => x.days?.mode === "kinds" && x.days.kinds.includes(kind)), under = new Map(found.map((x) => [x, []])), rest = [];
       // What runs on such a day every week is under what the same device does only on it
       for (const x of all.filter((y) => y.days?.mode === "week" && this.isOn(y.s) && (onceOn(y.s) ? clock.special?.[onceOn(y.s)] === kind : runsOnKind(y.days, kind)))) {
-        const devices = entitiesOf(x.s), same = found.filter((y) => entitiesOf(y.s).some((e) => devices.includes(e))).at(-1);
+        const devices = x.items.map((i) => i.entity), same = found.filter((y) => y.items.some((i) => devices.includes(i.entity))).at(-1);
         (under.get(same) || rest).push(this.schedule(x, clock, kind));
         also = true;
       }
@@ -246,9 +246,10 @@ class Timings extends LivePage {
 
   // A schedule by what it switches, and `more`: what its own name says beyond that and its days
   about(s) {
-    const items = entitiesOf(s).map((e) => this.itemOf(e) || { name: this.nameOf(e) }), labels = items.map((i) => (i.id ? this.labelOf(i) : i.name));
+    const named = (i) => (i.id ? i : { ...i, name: this.nameOf(i.entity) }), items = thingsOf(s, this.items).map(named), labels = items.map((i) => (i.id ? this.labelOf(i) : i.name));
     const title = !labels.length ? s.name || "" : labels.length > SHOWN ? `${labels[0]} +${labels.length - 1}` : labels.join(", ");
-    const names = [title, ...items.map((i) => i.name)].sort((a, b) => b.length - a.length), rooms = items.map((i) => this.roomOf(i));
+    const each = entitiesOf(s).map((entity) => named(this.itemOf(entity) || { entity })), rooms = each.map((i) => this.roomOf(i));
+    const names = [title, ...[...items, ...each].map((i) => i.name)].sort((a, b) => b.length - a.length);
     const more = (s.name || "").split(/\s+[–—·-]\s+|:\s+|,\s+/).map((part) => {
       const name = names.find((n) => part === n || part.startsWith(`${n} `)), rest = (name ? part.slice(name.length) : part).trim().replace(/^\((.*)\)$/, "$1");
       const days = rest.replace(/\s*\(\d+\)$/, "").replace(/\s*\d\d:\d\d$/, "");

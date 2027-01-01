@@ -76,6 +76,15 @@ export const weekdaysOf = (s) => {
 };
 
 export const entitiesOf = (s) => [...new Set(s.timeslots.flatMap((t) => t.actions.flatMap((a) => a.entity_id || a.service_data?.entity_id || [])))];
+
+/** What a schedule switches, out of a page's items ({ entity } for what isn't there). All the devices of a group, one by one, are the group. */
+export function thingsOf(s, items) {
+  const entities = entitiesOf(s), things = entities.map((entity) => items.find((i) => i.entity === entity) || { entity }), ids = things.map((i) => i.id);
+  const always = s.timeslots.every((slot) => entitiesOf({ timeslots: [slot] }).length === entities.length);
+  const group = things.length > 1 && always && items.find((g) => g.entity && g.members?.length === ids.length && g.members.every((id) => ids.includes(id)));
+  return group ? [group] : things;
+}
+
 export const turnsOff = (slot) => slot.actions.every((a) => /\.turn_off$|^cover\.close_cover$/.test(a.service));
 
 // Which days its conditions ask for: { notHoly } or { kinds }, or null when they ask something else

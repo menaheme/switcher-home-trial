@@ -337,6 +337,16 @@ class Home(browser.PageTest):
         self.assertEqual(self.sheet.locator("[data-row^='schedule-']").all_inner_texts(), ["Its own\nNext: Today at 12:00", "Of its group\nThis schedule is off"])
         self.assertEqual(self.sheet.locator("a[href='/switcher-home-timings']").count(), 1)
 
+    def test_the_schedules_of_a_group(self):
+        """Also one that names all its devices, one by one"""
+        self.show(homes.big("en"))
+        on = lambda ids: {"start": "12:00:00", "actions": [{"service": "switch.turn_on", "entity_id": i} for i in ids]}   # noqa: E731
+        acs = ["switch.attic_ac", "switch.cellar_ac", "switch.garden_ac"]
+        self.js("all => FakeHA.seed(all)", [{"name": n, "enabled": False, "timeslots": [on(ids)]} for n, ids in (("All three", acs), ("Two", acs[:2]), ("The group", ["switch.upper_acs"]))])
+        self.wait(1)
+        self.at("open-switch.upper_acs").click()
+        self.assertEqual(self.sheet.locator("[data-row^='schedule-'] b").all_inner_texts(), ["All three", "The group"])
+
     def test_its_last_changes(self):
         log = [event(90000, "switch.cellar_ac", "on", **BY_SCHEDULE), event(89996, "climate.cellar_ac", "cool"), event(3600, "climate.cellar_ac", "off"),
                event(600, "climate.cellar_ac", "cool", **BY_HAND)]

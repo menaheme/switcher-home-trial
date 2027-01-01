@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/menaheme/switcher-home-trial/issues",
   "requirements": ["pyqrcode>=1.2.1"],
   "single_config_entry": true,
-  "version": "0.0.23"
+  "version": "0.0.24"
 }

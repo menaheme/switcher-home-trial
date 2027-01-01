@@ -9,7 +9,7 @@ import { GONE, el } from "./page.js";
 import { KIND_ICON, LIVE_STYLE, LivePage, withLive } from "./live.js";
 import { LIMITS, LOW_BATTERY, degreesText } from "./sensors.js";
 import { TALK_LOOK, TALK_TEXT, withTalk } from "./talk.js";
-import { entitiesOf, nowAt } from "./timing-model.js";
+import { entitiesOf, nowAt, thingsOf } from "./timing-model.js";
 
 const WAIT_MS = { ac: 20000, ac_group: 20000, other: 10000 };   // how long a device may take to report the new state
 const HOLD_MS = 10000;      // a Breeze briefly reports the old state after a command: what it reached is shown that long
@@ -427,7 +427,7 @@ class Devices extends withTalk(LivePage) {
   itsSchedules(item) {
     if (!this.schedules || !item.entity) return [];
     const t = this.t, clock = this.clock, all = [item, ...this.items.filter((g) => g.members?.includes(item.id))].map((i) => i.entity);
-    const found = this.schedules.filter((s) => entitiesOf(s).some((id) => all.includes(id)));
+    const found = this.schedules.filter((s) => entitiesOf(s).some((id) => all.includes(id)) || thingsOf(s, this.items).includes(item));
     const section = this.section(t.schedules, found.length ? found.map((s) => this.row(`schedule-${s.schedule_id}`, el("div", { className: "texts" }, el("b", { textContent: s.name }), el("span", { textContent: this.nextText(s, clock) }))))
       : [el("p", { className: "row soft", textContent: t.noSchedules })]);
     return [section, el("div", { className: "line" }, this.link("/switcher-home-timings", t.toTimings))];

@@ -395,6 +395,30 @@ class Page(browser.PageTest):
         more.click()
         self.assertEqual(len(shown()), 3)
 
+    def test_all_the_devices_of_a_group_one_by_one(self):
+        """They are shown as the group, and stay as they are when saved"""
+        each = lambda start, does, ids, **more: {**slot(start, **more), "actions": [act(does, i) for i in ids]}   # noqa: E731
+        shabbat, lamps, acs = {"conditions": [when(DAY, "shabbat")]}, ["light.garden_wall", "light.garden_path"], ["switch.garden_ac", "switch.attic_ac", "switch.cellar_ac"]
+        for language, name in (("en", "All garden"), ("he", "כל הגינה")):
+            with self.subTest(language):
+                self.show(homes.lights_only(language),
+                          {"name": "Night", "timeslots": [slot("02:00:00", "light.turn_off", "light.garden_all")]},
+                          {"name": "Wall, Path" if language == "en" else "קיר, שביל", "timeslots": [each("09:30:00", "light.turn_on", lamps, **shabbat), each("23:00:00", "light.turn_off", lamps, **shabbat)]},
+                          {"name": "Not always both", "timeslots": [each("09:30:00", "light.turn_on", lamps, **shabbat), each("23:00:00", "light.turn_off", lamps[:1], **shabbat)]})
+                self.at("tab-shabbat").click()
+                card = self.page.locator(".card", has=self.at("edit-000002"))
+                self.assertEqual(card.locator(".item").evaluate_all("all => all.map((i) => i.dataset.row)"), ["s-000002", "also-000001"])   # the same device
+                self.assertEqual(card.locator("b").all_inner_texts(), [name, name])
+                self.assertEqual(self.row("s-000002").locator(".texts .name").count(), 0)
+                self.assertEqual(len(self.row("s-000003").locator("b").inner_text().split(", ")), 2)
+                self.shot(f"timings-one-by-one-{language}")
+                self.at("edit-000002").click()
+                self.assertEqual(len(self.row("devices").locator("p").inner_text().split(", ")), 2)
+                self.at("time-1").fill("22:30")
+                self.assertEqual([a["entity_id"] for t in self.saved()[1]["timeslots"] for a in t["actions"]], lamps * 2)
+        self.show(homes.big("en"), {"name": "ACs", "timeslots": [each("19:00:00", "switch.turn_on", acs)]}, {"name": "Two", "timeslots": [each("19:00:00", "switch.turn_on", acs[:2])]})
+        self.assertEqual([self.row(f"s-00000{n}").locator("b").inner_text() for n in (1, 2)], ["Upper ACs", "Garden AC, Attic AC"])
+
     def test_the_coming_holidays(self):
         for language, texts in (("en", ("Passover", "Thu, April 22, 2027")), ("he", ("Passover", "22 באפריל 2027"))):
             with self.subTest(language):
