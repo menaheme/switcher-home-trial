@@ -35,6 +35,12 @@ function* texts(root) {
   }
 }
 
+// The link may be in the item's own part, and its text outside it
+function label(link) {
+  const item = link.getRootNode().host;
+  return [link, ...(item && item !== sidebar ? [item] : [])].flatMap((e) => [...texts(e)]).find((node) => SHOWN.has(node.nodeValue.trim()));
+}
+
 function apply() {
   const hass = app()?.hass;
   if (!hass) return;
@@ -44,10 +50,10 @@ function apply() {
     watched = sidebar;
     new MutationObserver(queue).observe(sidebar.shadowRoot, { childList: true, subtree: true, characterData: true });
   }
-  for (const item of under(sidebar.shadowRoot)) {
-    const titles = TITLES[item.getAttribute("href")];
+  for (const link of under(sidebar.shadowRoot)) {
+    const titles = TITLES[link.getAttribute("href")];
     if (!titles) continue;
-    const title = titles[isHebrew(hass) ? 0 : 1], text = [...texts(item)].find((node) => SHOWN.has(node.nodeValue.trim()));
+    const title = titles[isHebrew(hass) ? 0 : 1], text = label(link);
     if (text && text.nodeValue.trim() !== title) text.nodeValue = title;
   }
 }

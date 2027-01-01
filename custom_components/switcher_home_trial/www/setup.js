@@ -289,8 +289,12 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
       found.set(e.device_id, device);
     }
     for (const { id, name, area } of this.withoutCodes()) found.set(id, { id, name, kinds: ["ac"], ids: [], rooms: new Set([this.nameOfRoom(area)]) });
+    const second = ({ ids, kinds }) => {          // of what it switches, when that is one thing; not of its sensors and buttons
+      const main = ids.filter((_id, n) => kinds[n]);
+      return main.length === 1 && secondOf(main[0]);
+    };
     return [...found.values()].filter((d) => d.kinds.some(Boolean))
-      .map((d) => ({ ...d, name: inLanguage(this._hass, d.name, d.ids.length === 1 && secondOf(d.ids[0])), kind: ["ac", "boiler", "plug", "cover", "light"].find((k) => d.kinds.includes(k)), lights: d.kinds.filter((k) => k === "light").length }))
+      .map((d) => ({ ...d, name: inLanguage(this._hass, d.name, second(d)), kind: ["ac", "boiler", "plug", "cover", "light"].find((k) => d.kinds.includes(k)), lights: d.kinds.filter((k) => k === "light").length }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   }
 

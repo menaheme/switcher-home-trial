@@ -197,6 +197,32 @@ class Pages(browser.PageTest):
                         self.one_language("en", page)
 
 
+class Sidebar(browser.PageTest):
+    """Built as Home Assistant 2026.12 does: the link is inside the item, its text outside it"""
+    BUILD = """() => {
+        const inside = (tag, parent) => { const e = document.createElement(tag); parent.append(e); return e.attachShadow({ mode: "open" }); };
+        const app = inside("home-assistant", document.body), bar = inside("ha-sidebar", inside("home-assistant-main", app));
+        document.querySelector("home-assistant").hass = { language: "en" };
+        for (const [href, text] of [["/switcher-home", "הבית"], ["/switcher-home-timings", "תזמונים"], ["/switcher-home-setup", "הגדרת הבית"], ["/mine", "תזמונים"]]) {
+            const item = inside("ha-list-item-button", bar);
+            item.innerHTML = `<a href="${href}"><slot></slot></a>`;
+            item.host.innerHTML = `<span class="item-text">${text}</span>`;
+        }
+        window.bar = bar;
+    }"""
+
+    def shown(self, language):
+        self.js("language => { document.querySelector('home-assistant').hass = { language }; dispatchEvent(new Event('location-changed')); }", language)
+        self.page.wait_for_timeout(600)
+        return self.js("() => [...bar.querySelectorAll('.item-text')].map((e) => e.textContent)")
+
+    def test_the_three_pages_and_no_other(self):
+        self.open(homes.one_light("en"))
+        self.js(self.BUILD)
+        self.assertEqual(self.shown("en"), ["Home", "Timings", "Home setup", "תזמונים"])
+        self.assertEqual(self.shown("he"), ["הבית", "תזמונים", "הגדרת הבית", "תזמונים"])
+
+
 class SecondNames(browser.PageTest):
     """Typed on the setup page, and shown everywhere"""
 
@@ -229,6 +255,20 @@ class SecondNames(browser.PageTest):
         self.js("tag => FakeHA.mount(tag)", HOME)
         self.page.locator(HOME).get_by_text("Pathway").first.wait_for()
         self.page.locator(HOME).get_by_text("Back garden").first.wait_for()
+
+    def test_of_a_device_that_also_has_sensors(self):
+        home = homes.one_light("he")
+        home.device("avocado", "Switcher Breeze", "study", "מזגן אבוקדו")
+        for entity_id in ("sensor.avocado_temperature", "climate.avocado", "button.avocado_assume_on"):
+            home.entity(entity_id, "switcher_kis", "off", "מזגן אבוקדו", device="avocado")
+        home.language = "en"
+        self.open(home)
+        self.js("tag => { FakeHA.known.names = { 'climate.avocado': 'Avocado AC' }; FakeHA.mount(tag); }", SETUP)
+        self.page.locator(f"{SETUP} h2.step").wait_for()
+        for step in ("step-devices", "step-live"):
+            self.at(step).click()
+            self.page.locator(SETUP).get_by_text("Avocado AC").first.wait_for()
+            self.assertEqual(self.page.locator(SETUP).get_by_text("מזגן אבוקדו").count(), 0)
 
     def test_the_names_themselves_stay(self):
         self.start()
