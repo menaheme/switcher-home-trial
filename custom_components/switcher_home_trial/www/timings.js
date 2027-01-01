@@ -23,7 +23,7 @@ const TEXT = withLive({
     noHolidays: "אין חגים ביומן.", toCalendar: "הוספה או שינוי ביומן", calendarHelp: "כל אירוע ביומן \"חגים\" הופך את הימים שלו לחג.",
     which: "מה לתזמן?", what: "מה לעשות?", noDevices: "אין עדיין מכשירים שאפשר לתזמן.", onThenOff: (cover) => (cover ? "פתיחה, ואחר כך סגירה" : "הדלקה, ואחר כך כיבוי"),
     types: { groups: "קבוצות", lights: "אורות", acs: "מזגנים", others: "דוד ושקעים", covers: "תריסים" },
-    add: "+ הוספת תזמון", none: "אין כאן תזמונים", alsoWeekly: "ברקע אפור: תזמונים של \"כל השבוע\" שפועלים גם ביום הזה.", onOff: (name) => `התזמון ${name}`, hours: "24 שעות",
+    add: "+ הוספת תזמון", none: "אין כאן תזמונים", alsoWeekly: "מה שמסומן \"כל השבוע\" פועל בכל שבוע, וגם ביום הזה.", onOff: (name) => `התזמון ${name}`, hours: "24 שעות",
     does: (on, cover) => (cover ? (on ? "פתיחה" : "סגירה") : on ? "הדלקה" : "כיבוי"), startsOn: (day) => `מתחיל: ${day}`,
     newOne: "תזמון חדש", edit: "עריכת תזמון", device: "מכשיר", devices: "מכשירים", pickDevice: "בחירת מכשיר", name: "שם", days: "מתי",
     byWeek: "לפי ימי השבוע", byKind: "שבתות וחגים", skipHoly: "לא בשבת ובחג", times: "שעות", action: "פעולה", base: "לפי", fixed: "שעה קבועה", time: "שעה",
@@ -43,7 +43,7 @@ const TEXT = withLive({
     noHolidays: "There are no holidays in the calendar.", toCalendar: "Add or change days in the calendar", calendarHelp: "Every event in the calendar \"Holidays\" makes its days a holiday.",
     which: "What is it for?", what: "What should it do?", noDevices: "There are no devices to schedule yet.", onThenOff: (cover) => (cover ? "Open, then close" : "On, then off"),
     types: { groups: "Groups", lights: "Lights", acs: "ACs", others: "Boiler and plugs", covers: "Shutters" },
-    add: "+ Add a schedule", none: "No schedules here", alsoWeekly: "On gray: schedules of \"All week\" that run on this day too.", onOff: (name) => `Schedule ${name}`, hours: "24 hours",
+    add: "+ Add a schedule", none: "No schedules here", alsoWeekly: "Those marked \"All week\" run every week, and on this day too.", onOff: (name) => `Schedule ${name}`, hours: "24 hours",
     does: (on, cover) => (cover ? (on ? "Open" : "Close") : on ? "On" : "Off"), startsOn: (day) => `Starts: ${day}`,
     newOne: "New schedule", edit: "Change a schedule", device: "Device", devices: "Devices", pickDevice: "Pick a device", name: "Name", days: "When",
     byWeek: "By day of the week", byKind: "Shabbat and holidays", skipHoly: "Not on Shabbat and holidays", times: "Times", action: "Action", base: "By", fixed: "A fixed time", time: "Time",
@@ -106,7 +106,7 @@ const LOOK = `${LIVE_STYLE}
   .pt.on { background: var(--primary-color); }
   .also .track, .also .who span { background: color-mix(in srgb, var(--secondary-text-color) 18%, transparent); }
   .also .who .on { background: color-mix(in srgb, var(--dev) 16%, transparent); }
-  .also .blk, .also .pt.on { background: color-mix(in srgb, var(--primary-color) 65%, var(--card-background-color)); }
+  .also .blk { background: color-mix(in srgb, var(--primary-color) 65%, var(--card-background-color)); }
   .hours { display: flex; justify-content: space-between; font-size: 11px; font-variant-numeric: tabular-nums; }
   button.add { border-style: dashed; color: var(--primary-color); min-height: 52px; }
   .question { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--primary-color); border-radius: 14px; }`;
