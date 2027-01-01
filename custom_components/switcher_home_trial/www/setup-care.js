@@ -2,7 +2,7 @@
 // Shabbat and holidays, and which updates are installed at night. care.py answers with all of it and saves what is chosen;
 // this only shows it. What the phones are sent is in texts.py.
 
-import { PRODUCT, nameOf } from "./discover.js";
+import { PRODUCT, shownName } from "./discover.js";
 import { el } from "./page.js";
 
 const CARE = `${PRODUCT}/care`;
@@ -135,7 +135,7 @@ export const withCare = (Base) => class extends Base {
     return end ? format.formatRange(new Date(at), new Date(end)) : format.format(new Date(at));
   }
 
-  names(ids) { return ids.map((id) => nameOf(this._hass, id)).join(", "); }
+  names(ids) { return ids.map((id) => shownName(this._hass, id)).join(", "); }
 
   careStep() {
     const t = this.t, soft = (text) => el("p", { className: "soft", textContent: text });
@@ -184,13 +184,13 @@ export const withCare = (Base) => class extends Base {
   }
 
   guardPart(soft) {
-    const t = this.t, guard = this.care.guard, choice = this.wishes.guard || guard.choice, name = (id) => nameOf(this._hass, id);
+    const t = this.t, guard = this.care.guard, choice = this.wishes.guard || guard.choice, name = (id) => shownName(this._hass, id);
     const main = this.row("guard", this.choice("guard", t.guardIs, Object.entries(t.guards), choice, (value) => this.wish("guard", value)), ...this.problem("care-guard"), soft(t.guardHelp[choice]));
     const rows = [main];
     if (choice !== "off" && guard.end) {
       rows.push(this.row("guard-next", el("p", { textContent: guard.on_duty ? t.guardNow(this.when(guard.end)) : t.guardNext(this.when(guard.start), this.when(guard.end)) }),
         soft(guard.kept.length ? t.kept(this.names(guard.kept)) : t.keepsNone)));
-      rows.push(...guard.warnings.map((w, n) => this.row(`warning-${n}`, el("p", { textContent: `⚠ ${t.warning[w.code](name(w.entity_id), w.schedules.join(", "), w.at && this.when(w.at))}` }))));
+      rows.push(...guard.warnings.map((w, n) => this.row(`warning-${n}`, el("p", { textContent: `⚠ ${t.warning[w.code](name(w.entity_id), w.schedules.map((s) => this.called(s)).join(", "), w.at && this.when(w.at))}` }))));
     }
     const found = guard.found.toReversed().map((f, n) => {
       const done = [f.fixed && t.fixed(f.fixed), f.failed && t.fixFailed, f.gave_up && t.gaveUp].filter(Boolean).join(", ") || t.onlyWatched;

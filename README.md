@@ -49,6 +49,10 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   on Shabbat, holidays and their eves, at a time or by the sun, and turn an AC on with settings of their own. Under Shabbat and
   holidays it also shows what runs then every week. The page says what kind of day today and tomorrow are, lets you choose another for
   today, and lists the coming year's holidays. Before anything that would switch a device at once, it asks.
+- **One language on each phone.** The pages follow the language that Home Assistant is set to for that person, Hebrew or English: also the
+  names of devices, rooms, groups and timings, and our pages' names in the sidebar. Common words are translated ("Kitchen lights",
+  "Study AC"); for the rest, and to correct one, the setup page takes a second name for each device and room. It is kept as an alias in
+  Home Assistant, so speaking knows it too.
 - **Speaking to the home,** in Hebrew or English: tap "Speak" on the home page and say what to do. It is sent when you stop
   speaking. The browser turns the speech into text, so this needs a secure (https) address and a browser that can listen. Elsewhere, and
   in the Home Assistant app, the button is "Ask": you type, or use the microphone of the phone's own keyboard. It listens only after a tap,
@@ -93,6 +97,9 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - The guard can't know that someone switched a device on purpose. To do that on Shabbat or a holiday, turn the guard off first.
 - Speaking changes no timing yet, and says nothing about a shutter's. How well speech becomes text depends on the browser, or on the
   phone's keyboard. Either may use its maker's service for that.
+- Home Assistant has one name for each device, so its own pages show that one in every language. Alerts are in the language of Home
+  Assistant itself, not of each phone. A word that isn't known and has no second name stays as it was typed. Speaking knows the names and
+  second names that were typed, not the page's own translations.
 - Access from outside can be set up here only on Home Assistant's own operating system, and needs a Google, Microsoft, Apple or GitHub
   account: Tailscale has no sign-up by e-mail. Home Assistant Cloud is another way, paid, which this integration doesn't set up.
 - Only thermometers that Home Assistant shows in °C are offered, and the limits for a fridge and a freezer are the same in every home.

@@ -1,5 +1,5 @@
 """The pages in the sidebar, whether one of them is the page that Home Assistant opens with, and the one question that the home and timings pages ask: which settings each AC's remote has,
-which of the coming days are special, and what each thermometer measures. Everyone may ask it. Everything else on those two pages is read from Home
+which of the coming days are special, what each thermometer measures, and the names in the other language. Everyone may ask it. Everything else on those two pages is read from Home
 Assistant itself. The setup page's own commands are in setup_page.py.
 """
 
@@ -14,6 +14,7 @@ from homeassistant.loader import async_get_integration
 
 from . import ac_settings, day_kinds
 from .const import CONF_SENSORS, DOMAIN
+from .setup_page import async_names
 
 _LOGGER = logging.getLogger(__name__)
 DAYS_AHEAD = 400   # so the next day of each kind is always in it
@@ -85,6 +86,7 @@ async def ws_home(hass, connection, msg):
         "acs": {ac.entity_id: _choices(ac.remote) for ac in entry.runtime_data.switches.values() if ac.remote and ac.entity_id} if entry else {},
         "days": await hass.async_add_executor_job(_special_days, entry.runtime_data.days) if entry else {},   # 0.1 s
         "sensors": entry.options.get(CONF_SENSORS, {}) if entry else {},
+        **await async_names(hass),
     })
 
 

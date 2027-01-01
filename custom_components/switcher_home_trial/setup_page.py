@@ -1,7 +1,8 @@
 """The setup page's side in Home Assistant: what it remembers, finding a lamp by switching it, and AC groups.
 
 Remembered is only what can't be read from Home Assistant: which devices were confirmed, what each AC did when it was
-checked, which suggestions were declined, and whose timings in the Switcher app are off. Rooms, names and light groups are Home Assistant's own; the page
+checked, which suggestions were declined, whose timings in the Switcher app are off, and which alias of a room is its name in the
+other language (names.py). Rooms, names and light groups are Home Assistant's own; the page
 (www/setup.js) reads and changes them there. AC groups are in this integration's options. Every command here is for administrators only.
 """
 
@@ -21,6 +22,7 @@ from homeassistant.util import dt as dt_util
 
 from . import ac_settings
 from .const import CONF_GROUPS, CONF_SEASON, DOMAIN, SWITCHER
+from .names import second_names, second_rooms, set_second_name, set_second_room
 from .switch import group_id, switcher_id
 
 PAGE = f"{DOMAIN}_setup"
@@ -48,8 +50,13 @@ def _page(hass):
 
 
 async def async_known(hass: HomeAssistant) -> dict:
-    """What is remembered, for diagnostics.py"""
-    return await _page(hass).known()
+    """What is remembered, for diagnostics.py. Without names"""
+    return {key: value for key, value in (await _page(hass).known()).items() if key != "room_names"}
+
+
+async def async_names(hass: HomeAssistant) -> dict:
+    """The names in the other language"""
+    return {"names": second_names(hass), "rooms": second_rooms(hass, (await _page(hass).known())["room_names"])}
 
 
 class NotNow(HomeAssistantError):
@@ -68,7 +75,7 @@ class SetupPage:
 
     async def _load(self):
         if self._saved is None:
-            self._saved = {"devices": [], "acs": {}, "skipped": [], "live": [], **(await self._store.async_load() or {})}
+            self._saved = {"devices": [], "acs": {}, "skipped": [], "live": [], "room_names": {}, **(await self._store.async_load() or {})}
         return self._saved
 
     async def save(self, change, acs):
@@ -77,6 +84,17 @@ class SetupPage:
             saved = await self._load()
             self._saved = {**saved, **change, "acs": {**saved["acs"], **acs}}
             await self._store.async_save(self._saved)
+
+    async def name(self, names, rooms):
+        """In the other language, by entity and by area. An empty one is forgotten."""
+        for entity_id, text in names.items():
+            set_second_name(self.hass, entity_id, text.strip())
+        if rooms:
+            chosen = (await self.known())["room_names"]
+            for area_id, text in rooms.items():
+                set_second_room(self.hass, area_id, text.strip(), chosen)
+            chosen = {**chosen, **{area_id: text.strip() for area_id, text in rooms.items()}}
+            await self.save({"room_names": {area_id: text for area_id, text in chosen.items() if text}}, {})
 
     async def forget(self):
         async with self._lock:
@@ -107,7 +125,7 @@ class SetupPage:
         found = [d for e in self.hass.config_entries.async_entries(SWITCHER) for d in dr.async_entries_for_config_entry(registry, e.entry_id)]
         devices = [d.id for d in found if {i for kind, i in d.identifiers if kind == SWITCHER} & without_codes]
         version = str((await async_get_integration(self.hass, DOMAIN)).version)   # of the page that belongs to it
-        return {"version": version, "loaded": entry is not None, "devices": saved["devices"], "skipped": saved["skipped"], "live": saved["live"], "acs": acs, "without_codes": devices}
+        return {"version": version, "loaded": entry is not None, "devices": saved["devices"], "skipped": saved["skipped"], "live": saved["live"], "acs": acs, "without_codes": devices, **await async_names(self.hass)}
 
     async def flash(self, entity_id, context):
         """Switch a light, wait, and switch it back. Returns the other Switcher lights that did the same: they are
@@ -176,6 +194,8 @@ async def ws_get(hass, connection, msg):
     probatio.Optional("devices"): [str],   # every confirmed one, by Home Assistant's device ID
     probatio.Optional("skipped"): [str],   # every declined suggestion
     probatio.Optional("live"): [str],      # every device whose timings in the Switcher app are off
+    probatio.Optional("names"): {str: str},   # {entity: its name in the other language}, only the changed ones
+    probatio.Optional("rooms"): {str: str},   # and of areas
     probatio.Optional("ac"): {probatio.Required(ATTR_ENTITY_ID): str,
                               probatio.Required("checked"): {probatio.Optional(check): bool for check in CHECKS}},
 })
@@ -189,6 +209,7 @@ async def ws_save(hass, connection, msg):
             connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Not a Switcher device")
             return
         acs[device_id] = msg["ac"]["checked"]
+    await page.name(msg.get("names", {}), msg.get("rooms", {}))
     await page.save({key: msg[key] for key in ("devices", "skipped", "live") if key in msg}, acs)
     connection.send_result(msg["id"], await page.get())
 

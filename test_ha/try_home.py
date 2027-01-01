@@ -524,6 +524,24 @@ async def rooms_and_names(ha):
     await ha.ws(type="config/device_registry/update", device_id=entity["device_id"], name_by_user="Renamed", area_id=room["area_id"])
     check("a light is called what its device is", (await ha.state(lights[0]))["attributes"]["friendly_name"], "Renamed")
 
+    async def aliases(entity_id):
+        return (await ha.ws(type="config/entity_registry/get", entity_id=entity_id))["aliases"]
+
+    async def room_aliases():
+        return sorted(next(a["aliases"] for a in await ha.ws(type="config/area_registry/list") if a["area_id"] == room["area_id"]))
+
+    before = await aliases(lights[0])
+    await ha.ws(type="config/area_registry/update", area_id=room["area_id"], aliases=["Den", "מאורה"])
+    await ha.ws(type=f"{SETUP}/save", names={lights[0]: "שם שני"}, rooms={room["area_id"]: "חדר שני"})
+    home = await ha.ws(type=f"{PRODUCT}/home")
+    check("a second name is kept as an alias", await aliases(lights[0]), [*before, "שם שני"])
+    check("and a room's, next to its others", await room_aliases(), ["Den", "חדר שני"])
+    check("the pages are told", (home["names"].get(lights[0]), home["rooms"].get(room["area_id"])), ("שם שני", "חדר שני"))
+    await ha.ws(type=f"{SETUP}/save", names={lights[0]: ""}, rooms={room["area_id"]: ""})
+    home = await ha.ws(type=f"{PRODUCT}/home")
+    check("an empty one is forgotten", (await aliases(lights[0]), await room_aliases()), (before, ["Den"]))
+    check("there too", (lights[0] in home["names"], room["area_id"] in home["rooms"]), (False, False))
+
     flow = "/api/config/config_entries/flow"
     step = await ha.http(flow, {"handler": "group"})
     check("a group's form starts with a menu", (step.get("type"), "light" in step.get("menu_options", [])), ("menu", True))

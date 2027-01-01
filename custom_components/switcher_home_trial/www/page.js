@@ -2,6 +2,7 @@
 // drawing a page with buttons and fields without losing a tap or the keyboard.
 
 import { discover } from "./discover.js";
+import { inParts, isHebrew, secondOf, secondRoom } from "./names.js";
 
 export const GONE = ["unavailable", "unknown"];
 
@@ -9,7 +10,6 @@ const TEXT = {
   he: { season: "המזגנים נדלקים על", cool: "קירור", heat: "חימום", rejected: "הפקודה נכשלה" },
   en: { season: "ACs turn on with", cool: "Cooling", heat: "Heating", rejected: "The command failed" },
 };
-export const isHebrew = (hass) => /^(he|iw)/.test(hass.language || "");
 export const pick = (texts, hass) => texts[isHebrew(hass) ? "he" : "en"];
 
 export const STYLE = `
@@ -46,8 +46,20 @@ export class HomeCard extends HTMLElement {
     this._hass = hass;
     if (old && ["states", "entities", "devices", "areas", "language", "config"].every((k) => old[k] === hass[k])) return;
     this.dir = isHebrew(hass) ? "rtl" : "ltr";
-    this.home = discover(hass);
+    this.reread();
     this.changed();
+  }
+
+  // Also after an answer with names in the other language
+  reread() {
+    this.home = discover(this._hass);
+    this.items = [...this.home.whole, ...this.home.rooms.flatMap((r) => r.items)];
+  }
+
+  // What someone called a schedule, with the names of devices and rooms in it as they are on the page
+  called(text) {
+    const names = [...this.items.map((i) => [i, secondOf(i.id)]), ...this.home.rooms.map((r) => [r, secondRoom(r.id)])];
+    return inParts(this._hass, text, new Map(names.flatMap(([x, second]) => [[second, x.name], [x.own, x.name]])));
   }
 
   get root() {

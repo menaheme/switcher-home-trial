@@ -5,6 +5,8 @@
 // A schedule that this page can't show whole in its form is only listed, and can be turned on and off.
 // Whatever would make the Scheduler act at once (see schedules.js) is asked about first.
 
+import { nameOf } from "./discover.js";
+import { everyName, secondOf, secondRoom } from "./names.js";
 import { COMMON, GONE, el } from "./page.js";
 import { KIND_ICON, LIVE, LIVE_STYLE, LivePage, eventDays, holidaysAhead, withLive } from "./live.js";
 import { deleteSchedule, saveSchedule, setEnabled, startOn } from "./schedules.js";
@@ -230,7 +232,7 @@ class Timings extends LivePage {
   // The coming holidays. They are changed on Home Assistant's own calendar page
   coming() {
     const t = this.t, soft = (text) => el("p", { className: "soft", textContent: text }), failed = this.problems.has("holidays");
-    const days = (this.holidays || []).map((e, n) => this.row(`holiday-${n}`, el("b", { textContent: e.summary }), el("span", { className: "soft", textContent: eventDays(this._hass, e) })));
+    const days = (this.holidays || []).map((e, n) => this.row(`holiday-${n}`, el("b", { textContent: this.called(e.summary) }), el("span", { className: "soft", textContent: eventDays(this._hass, e) })));
     return [...this.problem("holidays"), ...(failed ? [this.button("again", t.retry, () => this.askHolidays())] : []),
       ...(days.length ? [this.section(t.tabs.holiday, days)] : failed ? [] : [soft(this.holidays ? t.noHolidays : t.loading)]),
       soft(t.calendarHelp), el("div", {}, this.link("/calendar", t.toCalendar))];
@@ -244,16 +246,18 @@ class Timings extends LivePage {
     return room && this.items.some((i) => i !== item && i.name === item.name) ? `${item.name} · ${room}` : item.name;
   }
 
-  // A schedule by what it switches, and `more`: what its own name says beyond that and its days
+  // A schedule by what it switches, and `more`: what its own name says beyond that and its days. That name can be in the other
+  // language, and so can the devices in it
   about(s) {
-    const named = (i) => (i.id ? i : { ...i, name: this.nameOf(i.entity) }), items = thingsOf(s, this.items).map(named), labels = items.map((i) => (i.id ? this.labelOf(i) : i.name));
-    const title = !labels.length ? s.name || "" : labels.length > SHOWN ? `${labels[0]} +${labels.length - 1}` : labels.join(", ");
-    const each = entitiesOf(s).map((entity) => named(this.itemOf(entity) || { entity })), rooms = each.map((i) => this.roomOf(i));
-    const names = [title, ...[...items, ...each].map((i) => i.name)].sort((a, b) => b.length - a.length);
+    const named = (i) => (i.id ? i : { ...i, name: this.nameOf(i.entity), own: nameOf(this._hass, i.entity) }), items = thingsOf(s, this.items).map(named), labels = items.map((i) => (i.id ? this.labelOf(i) : i.name));
+    const title = !labels.length ? this.called(s.name || "") : labels.length > SHOWN ? `${labels[0]} +${labels.length - 1}` : labels.join(", ");
+    const each = entitiesOf(s).map((entity) => named(this.itemOf(entity) || { entity })), rooms = each.map((i) => this.home.rooms.find((r) => r.items.includes(i))).flatMap((r) => (r?.id ? everyName(r.own, secondRoom(r.id)) : []));
+    const names = [labels.length ? title : s.name || "", ...[...items, ...each].flatMap((i) => everyName(i.own, secondOf(i.id || i.entity))),
+      ...entitiesOf(s).flatMap((id) => everyName(nameOf(this._hass, id), secondOf(id)))].filter(Boolean).sort((a, b) => b.length - a.length);
     const more = (s.name || "").split(/\s+[–—·-]\s+|:\s+|,\s+/).map((part) => {
       const name = names.find((n) => part === n || part.startsWith(`${n} `)), rest = (name ? part.slice(name.length) : part).trim().replace(/^\((.*)\)$/, "$1");
       const days = rest.replace(/\s*\(\d+\)$/, "").replace(/\s*\d\d:\d\d$/, "");
-      return !days || /^\+?\d+$/.test(days) || rooms.includes(days) || DAY_WORDS.has(days.toLowerCase()) || WEEKDAYS.test(days) ? "" : rest;
+      return !days || /^\+?\d+$/.test(days) || rooms.includes(days) || DAY_WORDS.has(days.toLowerCase()) || WEEKDAYS.test(days) ? "" : this.called(rest);
     }).filter(Boolean).join(" · ");
     return { title, more, items, members: items.length === 1 ? items[0].members || [] : items.flatMap((i) => i.members || i.id || []) };
   }
@@ -282,7 +286,7 @@ class Timings extends LivePage {
     item.dataset.row = `${also ? "also" : "s"}-${id}`;
     if (items[0]?.kind) item.dataset.kind = items[0].kind;
     const gone = !this._hass.states[s.entity_id] || this._hass.states[s.entity_id].state === "unavailable";
-    item.append(also ? el("span", { className: "pill", textContent: onceOn(s) ? t.onceWord : t.tabs.week }) : this.toggle(`on-${id}`, t.onOff(s.name || title), on, () => this.turn(s, !on), { disabled: gone, busy: this.working.has(id) }));
+    item.append(also ? el("span", { className: "pill", textContent: onceOn(s) ? t.onceWord : t.tabs.week }) : this.toggle(`on-${id}`, t.onOff([title, more].filter(Boolean).join(" · ")), on, () => this.turn(s, !on), { disabled: gone, busy: this.working.has(id) }));
     // The button above is what the keyboard opens it with; a tap on the rest of the card does it too
     for (const part of [...(members.length ? [this.who(key, members)] : []), this.bar(s, clock.sun)]) {
       const under = el("div", { className: "under" }, part);
@@ -443,14 +447,16 @@ class Timings extends LivePage {
     const t = this.t, { form } = this, title = el("h2", { className: "step", textContent: form.was ? t.edit : t.newOne, tabIndex: -1 });
     if (form.readOnly) {
       const { was } = form;
-      return [title, el("p", { textContent: was.name }), el("p", { className: "soft", textContent: was.timeslots.map((x) => this.slotText(x)).join(" · ") }), el("p", { textContent: onceOn(was) ? t.onceOnly : t.readOnly }),
+      return [title, el("p", { textContent: this.called(was.name) }), el("p", { className: "soft", textContent: was.timeslots.map((x) => this.slotText(x)).join(" · ") }), el("p", { textContent: onceOn(was) ? t.onceOnly : t.readOnly }),
         ...(onceOn(was) ? [this.end()] : [this.button("cancel", t.back, () => this.close())])];
     }
     const { days, times } = form, set = (change) => () => { change(); this.draw(); };
     const flip = (list, x, all) => all.filter((y) => (y === x ? !list.includes(x) : list.includes(y)));
     const room = Object.fromEntries(this.home.rooms.flatMap((r) => r.items.map((i) => [i.id, r.name || t.noRoom])));
     const devices = this.items.filter((i) => i.entity).map((i) => [i.entity, room[i.id] ? `${i.name} · ${room[i.id]}` : i.name]);
-    const name = this.input("name", form.name, undefined, (v) => { form.name = v; }, { maxLength: 100, placeholder: this.suggested() });
+    // Shown in the page's language, and saved as it was unless someone changes it
+    const own = form.was?.name || "", called = this.called(own);
+    const name = this.input("name", form.name === own ? called : form.name, undefined, (v) => { form.name = v === called ? own : v; }, { maxLength: 100, placeholder: this.suggested() });
     name.dir = "auto";
     const skip = el("input", { type: "checkbox", defaultChecked: days.notHoly });
     skip.dataset.id = "not-holy";

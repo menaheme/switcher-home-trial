@@ -8,7 +8,8 @@
 
 import { PRODUCT } from "./discover.js";
 import { canListen, listen } from "./listen.js";
-import { GONE, el, isHebrew } from "./page.js";
+import { isHebrew, secondIsHebrew, secondRoom } from "./names.js";
+import { GONE, el } from "./page.js";
 
 const ANSWER_MS = 45000;     // an AC may take 20 seconds, and an evening's "turn everything off" is more than one
 const KEPT = 6;              // sentences and answers that are shown
@@ -69,7 +70,7 @@ export const withTalk = (Base) => class extends Base {
   get spoken() {
     let kept = this.chosenSpoken;
     try { kept ||= localStorage.getItem(REMEMBERED); } catch (e) { /* not allowed here */ }
-    return kept in LANGUAGES ? kept : isHebrew(this._hass) || this.home.rooms.some((r) => /[א-ת]/.test(r.name || "")) ? "he" : "en";
+    return kept in LANGUAGES ? kept : isHebrew(this._hass) || this.home.rooms.some((r) => /[א-ת]/.test(r.own || "")) ? "he" : "en";
   }
 
   // It begins again in that language if it was listening
@@ -169,8 +170,10 @@ export const withTalk = (Base) => class extends Base {
   }
 
   // Sentences for what this home has
+  // A room's name as it is kept, in that language if it has one: a translation that wasn't saved isn't understood (conversation.py)
   talkExamples() {
-    const t = this.listens ? TALK_TEXT[this.spoken] : this.t, room = (kind) => this.home.rooms.find((r) => r.name && r.items.some((i) => i.kind === kind && i.entity))?.name, boiler = this.items.some((i) => i.kind === "boiler" && i.entity);
+    const hebrew = this.listens ? this.spoken === "he" : isHebrew(this._hass), called = (r) => r && ((secondIsHebrew(r.own) === hebrew && secondRoom(r.id)) || r.own);
+    const t = this.listens ? TALK_TEXT[this.spoken] : this.t, room = (kind) => called(this.home.rooms.find((r) => r.name && r.items.some((i) => i.kind === kind && i.entity))), boiler = this.items.some((i) => i.kind === "boiler" && i.entity);
     const [light, ac] = [room("light"), room("ac")];
     return [light && t.examples.light(light), ac && t.examples.ac(ac), boiler && t.examples.boiler(), boiler && this.hasScheduler && t.examples.timing(), t.examples.on(), boiler && this.hasScheduler && t.examples.when()].filter(Boolean);
   }

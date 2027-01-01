@@ -2,12 +2,13 @@
 // Everything is a suggestion until someone confirms it. What is done is read from Home Assistant each time; only what can't
 // be read there is remembered, by setup_page.py. Adding a room or a device later is done on the same page.
 
-import { PRODUCT, SWITCHER, areaOf, dayEntities, nameOf } from "./discover.js";
+import { PRODUCT, SWITCHER, areaOf, dayEntities, nameOf, shownName, shownRoom } from "./discover.js";
 import { eventDays, holidaysAhead } from "./live.js";
+import { inLanguage, learn, secondIsHebrew, secondOf, secondRoom, translate } from "./names.js";
 import { GONE, PAGE_STYLE, Page, el } from "./page.js";
 import { sameName, suggestRoom } from "./rooms.js";
 import { listAll } from "./schedules.js";
-import { SENSOR_KINDS, degreesText, nameOfSensor, suggestKind, thermometers } from "./sensors.js";
+import { SENSOR_KINDS, degreesText, nameOfSensor, shownNameOfSensor, suggestKind, thermometers } from "./sensors.js";
 import { CARE_TEXT, withCare } from "./setup-care.js";
 import { FIRST_TEXT, withFirst } from "./setup-first.js";
 import { createGroup, hide, ownerOf, putInRoom, removeGroup, roomNamed, schedulesOf, setMembers, update } from "./setup-actions.js";
@@ -45,6 +46,8 @@ const TEXT = {
     missing: "חסר מכשיר? בדקו שהוא מופיע באפליקציה של Switcher, ושהוא באותה רשת כמו Home Assistant ולא ברשת אורחים. מכשיר שנמצא מופיע כאן מעצמו.",
     confirm: (n) => (n === 1 ? "זה המכשיר היחיד, לא חסר כלום" : `כל ${n} המכשירים כאן, לא חסר כלום`), confirmed: "אישרתם שכל המכשירים כאן.",
     namesHelp: "השינויים הם רק ב-Home Assistant. באפליקציה של Switcher שום דבר לא משתנה.",
+    secondHelp: "כל טלפון מראה את השמות בשפה שלו. כשאין שם בשפה השנייה, מוצג תרגום אם המילים מוכרות.", secondName: (hebrew) => (hebrew ? "שם בעברית" : "שם באנגלית"),
+    roomNames: "החדרים בשפה השנייה", notOther: (hebrew) => `השם השני צריך להיות ${hebrew ? "בעברית" : "באנגלית"}`,
     name: "שם", room: "חדר", none: "ללא חדר", other: "חדר אחר…", newRoom: "שם החדר החדש", isNewRoom: (n) => `${n} (חדש)`, suggested: "הצעה",
     save: (n) => (n === 1 ? "שמירת שינוי אחד" : `שמירת ${n} שינויים`), noChanges: "אין שינויים לשמירה",
     thermometers: "מדי טמפרטורה", thermometersHelp: "מד של חדר מוצג ליד שם החדר ובמזגן שבו. על מקרר מעל 8° או מקפיא מעל \u200e-12° נשלחת התראה.", measures: "מה הוא מודד",
@@ -109,6 +112,8 @@ const TEXT = {
     missing: "Is a device missing? Check that the Switcher app shows it, and that it is on the same network as Home Assistant, not a guest network. A device that is found appears here by itself.",
     confirm: (n) => (n === 1 ? "This is the only device, nothing is missing" : `All ${n} devices are here, nothing is missing`), confirmed: "You confirmed that all devices are here.",
     namesHelp: "This changes names only in Home Assistant. Nothing changes in the Switcher app.",
+    secondHelp: "Each phone shows the names in its own language. Without a name in the other language, a translation is shown if the words are known.", secondName: (hebrew) => `Name in ${hebrew ? "Hebrew" : "English"}`,
+    roomNames: "Rooms in the other language", notOther: (hebrew) => `the second name has to be in ${hebrew ? "Hebrew" : "English"}`,
     name: "Name", room: "Room", none: "No room", other: "Another room…", newRoom: "Name of the new room", isNewRoom: (n) => `${n} (new)`, suggested: "suggested",
     save: (n) => (n === 1 ? "Save 1 change" : `Save ${n} changes`), noChanges: "Nothing to save",
     thermometers: "Thermometers", thermometersHelp: "A room's is shown next to the room's name and on its AC. You are told about a fridge above 8° or a freezer above -12°.", measures: "What it measures",
@@ -186,10 +191,14 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
 
   // --- what is known ---
 
+  reread() {
+    super.reread();
+    this.acs = this.items.filter((i) => i.kind === "ac");
+    this.card?.reread();
+  }
+
   changed() {
     const { states, devices } = this._hass;
-    this.items = [...this.home.whole, ...this.home.rooms.flatMap((r) => r.items)];
-    this.acs = this.items.filter((i) => i.kind === "ac");
     const depends = JSON.stringify([Object.keys(devices).length, this.home.season && states[this.home.season].state, this.acs.map((ac) => {
       const s = states[ac.entity];
       return [ac.id, ac.entity, s && GONE.includes(s.state), s?.attributes?.on_mode, s?.attributes?.on_temperature, s?.attributes?.on_fan];
@@ -250,7 +259,11 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     const question = this.question = (this.question || 0) + 1;
     try {
       const known = await this._hass.callWS(message);
-      if (question === this.question) this.known = known;
+      if (question === this.question) {
+        this.known = known;
+        learn(known);
+        this.reread();
+      }
       this.problems.delete("known");
     } catch (e) {
       if (message.type.endsWith("/save")) throw e;
@@ -267,23 +280,26 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
       const state = this._hass.states[e.entity_id];
       if (e.platform !== SWITCHER || !e.device_id || e.entity_category || !state) continue;
       const d = this._hass.devices[e.device_id];
-      const device = found.get(e.device_id) || { id: e.device_id, name: d?.name_by_user || d?.name || e.entity_id, kinds: [], rooms: new Set(), gone: true };
+      const device = found.get(e.device_id) || { id: e.device_id, name: d?.name_by_user || d?.name || e.entity_id, kinds: [], ids: [], rooms: new Set(), gone: true };
       const domain = e.entity_id.split(".")[0];
       device.kinds.push({ climate: "ac", cover: "cover", light: "light", switch: /plug/i.test(d?.model || "") ? "plug" : "boiler" }[domain]);
-      if (!e.hidden) device.rooms.add(this._hass.areas[areaOf(this._hass, e.entity_id)]?.name);
+      device.ids.push(e.entity_id);
+      if (!e.hidden) device.rooms.add(this.nameOfRoom(areaOf(this._hass, e.entity_id)));
       device.gone &&= GONE.includes(state.state);
       found.set(e.device_id, device);
     }
-    for (const { id, name, area } of this.withoutCodes()) found.set(id, { id, name, kinds: ["ac"], rooms: new Set([this._hass.areas[area]?.name]) });
+    for (const { id, name, area } of this.withoutCodes()) found.set(id, { id, name, kinds: ["ac"], ids: [], rooms: new Set([this.nameOfRoom(area)]) });
     return [...found.values()].filter((d) => d.kinds.some(Boolean))
-      .map((d) => ({ ...d, kind: ["ac", "boiler", "plug", "cover", "light"].find((k) => d.kinds.includes(k)), lights: d.kinds.filter((k) => k === "light").length }))
+      .map((d) => ({ ...d, name: inLanguage(this._hass, d.name, d.ids.length === 1 && secondOf(d.ids[0])), kind: ["ac", "boiler", "plug", "cover", "light"].find((k) => d.kinds.includes(k)), lights: d.kinds.filter((k) => k === "light").length }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   }
+
+  nameOfRoom(area) { return this._hass.areas[area] && shownRoom(this._hass, area); }
 
   // ACs that Home Assistant makes no entity for, because their remote has no codes
   withoutCodes() {
     return this.known.without_codes.map((id) => this._hass.devices[id]).filter(Boolean)
-      .map((d) => ({ id: d.id, name: d.name_by_user || d.name, area: d.area_id }));
+      .map((d) => ({ id: d.id, name: inLanguage(this._hass, d.name_by_user || d.name), area: d.area_id }));
   }
 
   get hasScheduler() { return !!this._hass.config?.components?.includes("scheduler"); }
@@ -374,7 +390,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     const draft = this.drafts.get(id) || {}, areas = Object.values(this._hass.areas);
     if (draft.room === OTHER) {
       const typed = draft.other?.trim();
-      return { value: typed ? areas.find((a) => sameName(a.name, typed))?.area_id || NEW + typed : OTHER };
+      return { value: typed ? areas.find((a) => sameName(a.name, typed) || sameName(shownRoom(this._hass, a.area_id), typed))?.area_id || NEW + typed : OTHER };
     }
     if (draft.room !== undefined) return { value: draft.room };
     if (owner.area && this._hass.areas[owner.area]) return { value: owner.area };
@@ -391,23 +407,44 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
       if (measures === "none") return change.measures ? [{ id, ...change }] : [];
       if (typed !== undefined && typed !== owner.name && (typed || owner.name !== owner.original)) change.name = typed || null;
       if (room !== OTHER && room !== (this._hass.areas[owner.area] ? owner.area : "")) change.room = room;
+      if (this.hasSecond(id, secondOf(id))) change.second = this.drafts.get(id).second.trim();
       return Object.keys(change).length ? [{ id, ...change }] : [];
     });
+  }
+
+  // Whether another second name was typed than the one that is saved. A room's draft is kept as `room:<its ID>`
+  hasSecond(key, saved = "") {
+    const typed = this.drafts.get(key)?.second?.trim();
+    return typed !== undefined && typed !== saved;
+  }
+
+  roomChanges() {
+    return Object.keys(this._hass.areas).map((id) => ({ id, key: `room:${id}` })).filter(({ id, key }) => this.hasSecond(key, secondRoom(id)))
+      .map(({ id, key }) => ({ id, key, second: this.drafts.get(key).second.trim() }));
+  }
+
+  // An empty one is forgotten
+  checkSecond(second, name) {
+    const hebrew = secondIsHebrew(name);
+    if (second && secondIsHebrew(second) !== !hebrew) throw new Error(this.t.notOther(hebrew));
   }
 
   saveNames() {
     return this.run("names", async () => {
       const rooms = new Map(), saved = new Set(), changes = this.changes(), measures = changes.filter((c) => c.measures).map((c) => [c.id, c.measures]);
+      const second = { names: {}, rooms: {} };
       if (measures.length) await this.askCare({ type: `${PRODUCT}/care/save`, sensors: { ...this.care.sensors, ...Object.fromEntries(measures) } });
-      for (const { id, name, room } of changes) {
+      for (const { id, name, room, second: other } of changes) {
         this.problems.delete(id);
         try {
+          if (other !== undefined) this.checkSecond(other, name || (name === null ? ownerOf(this._hass, id).original : nameOf(this._hass, id)));
           const change = name === undefined ? {} : { name };
           if (room !== undefined) {
             if (room.startsWith(NEW) && !rooms.has(room)) rooms.set(room, await roomNamed(this._hass, room.slice(NEW.length)));
             change.area = rooms.get(room) || room || null;
           }
           await update(this._hass, id, change);
+          if (other !== undefined) second.names[id] = other;
           if (change.area) this.draft(id, { room: change.area });   // the same, now that it has an ID
           if (name === null) this.draft(id, { name: undefined });
           saved.add(id);
@@ -415,6 +452,17 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
           this.problems.set(id, this.why(e));
         }
       }
+      for (const { id, key, second: other } of this.roomChanges()) {
+        this.problems.delete(key);
+        try {
+          this.checkSecond(other, this._hass.areas[id].name);
+          second.rooms[id] = other;
+          saved.add(key);
+        } catch (e) {
+          this.problems.set(key, this.why(e));
+        }
+      }
+      if (Object.values(second).some((of) => Object.keys(of).length)) await this.save(second);
       await this.until(() => !this.changes().some((c) => saved.has(c.id)));
       saved.forEach((id) => this.drafts.delete(id));
       if (saved.size) this.say(this.t.saved);
@@ -526,7 +574,8 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     return this.run(key, () => this.write(s));
   }
 
-  async write({ was, kind, name, room, members }) {
+  async write({ was, kind, name, second, room, members }) {
+    if (second !== undefined) this.checkSecond(second, name);
     let id = was?.id, placed = true;
     if (!was) {
       id = await createGroup(this._hass, kind, name, members);
@@ -534,10 +583,11 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     } else {
       const change = {};
       if (!same(was.members, members)) await setMembers(this._hass, was, members);
-      if (name !== was.name) change.name = name;
+      if (name !== was.own) change.name = name;
       if (room !== this.roomOfGroup(was)) change.area = room || null;
       if (Object.keys(change).length) await update(this._hass, id, change);
     }
+    if (id && second !== undefined && second !== (secondOf(id) || "")) await this.save({ names: { [id]: second } });
     if (!placed) this.problems.set("groups", this.t.unplaced);
     else await this.until(() => this.groups().some((g) => g.id === id && same(g.members, members) && this.roomOfGroup(g) === room));
     const partial = placed && kind === "light" && !!room && (this.strays(members, room).length > 0 || this.lightsIn(room).some((i) => !members.includes(i)));
@@ -563,7 +613,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
 
   saveGroup() {
     return this.run("form", async () => {
-      await this.write({ ...this.form, name: this.form.name.trim() });
+      await this.write({ ...this.form, name: this.form.name.trim(), second: this.form.second?.trim() });
       this.close();
       this.say(this.t.saved);
     });
@@ -667,26 +717,44 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     const hidden = Object.values(this._hass.entities).filter((e) => e.hidden && e.platform === SWITCHER && e.entity_id.startsWith("light.") && this._hass.states[e.entity_id]);
     if (hidden.length) {
       parts.push(this.section(t.hidden, hidden.map(({ entity_id: id }) => this.row(id,
-        el("div", { className: "line" }, el("span", { className: "name", textContent: nameOf(this._hass, id) }),
+        el("div", { className: "line" }, el("span", { className: "name", textContent: shownName(this._hass, id) }),
           this.button(`show-${id}`, t.show, () => this.run(`hide-${id}`, () => hide(this._hass, id, false)), { busy: this.working.has(`hide-${id}`) })),
         ...this.problem(`hide-${id}`)))));
     }
     const measuring = this.thermometers();
     if (measuring.length) parts.push(this.section(t.thermometers, [this.row("thermometers", el("p", { className: "soft", textContent: t.thermometersHelp })), ...measuring.map(({ id }) => this.measureRow(id))]));
-    const n = this.changes().length, saving = this.working.has("names");
+    const all = Object.values(this._hass.areas).filter((a) => secondIsHebrew(a.name) !== null);
+    if (all.length) {
+      parts.push(this.section(t.roomNames, all.map(({ area_id: id, name }) => this.row(`room:${id}`, ...this.secondField(`room:${id}`, name, secondRoom(id), this.drafts.get(`room:${id}`)?.second,
+        (second) => this.draft(`room:${id}`, { second }), name), ...this.problem(`room:${id}`)))));
+    }
+    const n = this.changes().length + this.roomChanges().length, saving = this.working.has("names");
     const save = el("div", { className: "save" }, this.button("save", saving ? t.saving : n ? t.save(n) : t.noChanges, () => this.saveNames(), { main: true, disabled: !n && !saving, busy: saving }));
     save.dataset.part = "save";
     if (this.misfits().length) parts.push(el("div", { className: "line" }, el("p", { textContent: t.moved }), this.button("to-groups", t.toGroups, () => this.go("groups"))));
-    return [el("p", { className: "soft", textContent: t.namesHelp }), ...parts, ...this.problem("names"), save];
+    return [el("p", { className: "soft", textContent: t.namesHelp }), el("p", { className: "soft", textContent: t.secondHelp }), ...parts, ...this.problem("names"), save];
+  }
+
+  // The name in the other language than `name`, with what is shown while there is none. `label`: when it isn't that language
+  secondField(id, name, saved = "", draft, onInput, label) {
+    const hebrew = secondIsHebrew(name || "");
+    if (hebrew === null) return [];
+    const field = this.input(`second-${id}`, saved, draft, onInput, { placeholder: translate(name, hebrew) || "", dir: "auto" });
+    if (label) field.setAttribute("aria-label", `${label}: ${this.t.secondName(hebrew)}`);
+    return [el("label", {}, label || this.t.secondName(hebrew), field)];
+  }
+
+  secondOfDevice(id, owner, draft) {
+    return this.secondField(id, draft.name?.trim() || owner.name || nameOf(this._hass, id), secondOf(id), draft.second, (second) => this.draft(id, { second }));
   }
 
   nameRow({ id, kind, name }) {
     const t = this.t, owner = ownerOf(this._hass, id), draft = this.drafts.get(id) || {}, gone = GONE.includes(this._hass.states[id].state);
-    const label = el("label", {}, owner.prefix && !this.roomOf(id, owner).value ? `${t.name}: ${owner.prefix} …` : t.name,
+    const label = el("label", {}, owner.prefix && !this.roomOf(id, owner).value ? `${t.name}: ${inLanguage(this._hass, owner.prefix)} …` : t.name,
       this.input(`name-${id}`, owner.name, draft.name, (value) => this.draft(id, { name: value }), { placeholder: owner.original }));
     const row = this.row(id,
       el("div", { className: "line" }, el("span", { className: "name", textContent: name }), el("span", { className: "state", textContent: gone ? `${t.kind[kind]} · ${t.gone}` : t.kind[kind] })),
-      el("div", { className: "fields" }, label, this.roomField(id, owner, draft)), ...this.problem(id));
+      el("div", { className: "fields" }, label, this.roomField(id, owner, draft), ...this.secondOfDevice(id, owner, draft)), ...this.problem(id));
     if (kind !== "light") return row;
     const running = this.flashing === id;
     row.append(el("div", {}, this.button(`find-${id}`, t.find, () => this.find(id), { disabled: gone || (!!this.flashing && !running), busy: running })));
@@ -694,7 +762,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     if (this.flashed?.id === id) {
       row.append(el("p", { className: "good", textContent: `✓ ${t.found}` }));
       for (const other of this.flashed.also) {
-        row.append(el("p", { textContent: t.linked(nameOf(this._hass, other)) }), ...this.problem(`hide-${other}`), el("div", { className: "line" },
+        row.append(el("p", { textContent: t.linked(shownName(this._hass, other)) }), ...this.problem(`hide-${other}`), el("div", { className: "line" },
           this.button(`linked-${other}`, t.linkedYes, () => this.linked(other, true), { main: true, busy: this.working.has(`hide-${other}`) }),
           this.button(`apart-${other}`, t.no, () => this.linked(other, false))));
       }
@@ -708,8 +776,8 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     const now = GONE.includes(state) ? t.gone : degreesText(this._hass, Number(state), 0);
     const choice = this.choice(`measures-${id}`, suggested ? `${t.measures} (${t.suggested})` : t.measures, SENSOR_KINDS.map((k) => [k, t.measured[k]]), value, (measures) => this.draft(id, { measures }));
     const name = el("label", {}, t.name, this.input(`name-${id}`, owner.name, draft.name, (text) => this.draft(id, { name: text }), { placeholder: owner.original }));
-    return this.row(id, el("div", { className: "line" }, el("span", { className: "name", textContent: nameOfSensor(this._hass, id) }), el("span", { className: "state", textContent: now })),
-      choice, ...(value === "none" ? [] : [el("div", { className: "fields" }, name, this.roomField(id, owner, draft))]), ...this.problem(id));
+    return this.row(id, el("div", { className: "line" }, el("span", { className: "name", textContent: shownNameOfSensor(this._hass, id) }), el("span", { className: "state", textContent: now })),
+      choice, ...(value === "none" ? [] : [el("div", { className: "fields" }, name, this.roomField(id, owner, draft), ...this.secondOfDevice(id, owner, draft))]), ...this.problem(id));
   }
 
   roomField(id, owner, draft) {
@@ -718,8 +786,8 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     // New rooms of other rows are offered here too, so a room for several devices is typed once
     const fresh = new Set([...this.named(), ...this.thermometers().filter((i) => this.measuresOf(i.id).value !== "none")].map((i) => this.roomOf(i.id).value).filter((v) => v.startsWith(NEW)));
     if (chosen.startsWith(NEW)) fresh.add(chosen);
-    const options = [["", t.none], ...Object.values(this._hass.areas).map((a) => [a.area_id, a.name]),
-      ...[...fresh].sort().map((v) => [v, t.isNewRoom(v.slice(NEW.length))]), [OTHER, t.other]];
+    const options = [["", t.none], ...Object.keys(this._hass.areas).map((a) => [a, shownRoom(this._hass, a)]),
+      ...[...fresh].sort().map((v) => [v, t.isNewRoom(inLanguage(this._hass, v.slice(NEW.length)))]), [OTHER, t.other]];
     const select = el("select", {}, ...options.map(([v, text]) => el("option", { value: v, textContent: text, defaultSelected: v === chosen })));
     select.dataset.id = `room-${id}`;
     select.addEventListener("change", () => {
@@ -745,7 +813,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
   }
 
   acRow({ id, name, area }, look) {
-    const t = this.t, room = this._hass.areas[area]?.name, busy = this.working.has(id);
+    const t = this.t, room = this.nameOfRoom(area), busy = this.working.has(id);
     const row = this.row(id, el("div", { className: "line" }, el("span", { className: "name", textContent: name }), el("span", { className: "state", textContent: room || t.noRoom })));
     if (look.problem) {
       row.append(el("p", { className: "bad", textContent: look.problem }));
@@ -774,7 +842,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
   groupsStep() {
     if (this.form) return this.groupForm();
     const t = this.t, all = this.suggestions(), open = all.filter((s) => !s.skipped), skipped = all.filter((s) => s.skipped);
-    const names = (ids) => ids.map((id) => nameOf(this._hass, id)).join(", ");
+    const names = (ids) => ids.map((id) => shownName(this._hass, id)).join(", ");
     const soft = (text) => el("p", { className: "soft", textContent: text });
     const title = (name, ...more) => el("div", { className: "line" }, el("span", { className: "name", textContent: name }), ...more);
     const parts = [soft(t.groupHelp), ...this.problem("groups")];
@@ -805,7 +873,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     if (groups.length) {
       parts.push(this.section(t.existing, groups.map((g) => {
         const room = this.roomOfGroup(g), row = this.row(g.id, title(g.name, this.button(`edit-${g.id}`, t.edit, () => this.edit(g))),
-          soft([room && this._hass.areas[room].name, names(g.members)].filter(Boolean).join(" · ")));
+          soft([room && shownRoom(this._hass, room), names(g.members)].filter(Boolean).join(" · ")));
         if (g.kind === "light_group" && room && this.strays(g.members, room).length === g.members.length) row.append(el("p", { textContent: t.emptied }));
         return row;
       })));
@@ -813,7 +881,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     return parts;
   }
 
-  edit(g) { this.open({ was: g, kind: g.kind === "ac_group" ? "ac" : "light", name: g.name, room: this.roomOfGroup(g), members: [...g.members] }); }
+  edit(g) { this.open({ was: g, kind: g.kind === "ac_group" ? "ac" : "light", name: g.own, room: this.roomOfGroup(g), members: [...g.members] }); }
 
   groupForm() {
     const t = this.t, form = this.form, busy = this.working.has("form"), soft = (text) => el("p", { className: "soft", textContent: text });
@@ -825,11 +893,12 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
           this.button("remove-no", t.cancel, () => { form.asking = null; this.draw(); }, { disabled: busy })))])];
     }
     const both = ["light", "ac"].every((kind) => this.items.some((i) => i.kind === kind));
-    const fields = this.row("form", el("label", {}, t.name, this.input("group-name", form.was?.name || "", form.name, (value) => { form.name = value; })));
+    const fields = this.row("form", el("label", {}, t.name, this.input("group-name", form.was?.own || "", form.name, (value) => { form.name = value; })),
+      ...this.secondField("group", form.name, (form.was && secondOf(form.was.id)) || "", form.second, (value) => { form.second = value; }));
     if (!form.was && both) {
       fields.append(this.choice("group-kind", t.groupKind, [["light", t.kinds.light], ["ac", t.kinds.ac]], form.kind, (kind) => Object.assign(form, { kind, members: [] })), soft(t.oneKind));
     }
-    fields.append(this.choice("group-room", t.room, [["", t.none], ...Object.values(this._hass.areas).map((a) => [a.area_id, a.name])], form.room, (room) => { form.room = room; }));
+    fields.append(this.choice("group-room", t.room, [["", t.none], ...Object.keys(this._hass.areas).map((id) => [id, shownRoom(this._hass, id)])], form.room, (room) => { form.room = room; }));
 
     const offered = (i) => i.kind === form.kind && (i.kind === "light" || form.members.includes(i.id) || this.acLook(i).usable);
     const tick = (id) => {
@@ -839,7 +908,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
         form.members = box.checked ? [...form.members, id] : form.members.filter((x) => x !== id);
         this.draw();
       });
-      return el("label", { className: "tick" }, box, nameOf(this._hass, id));
+      return el("label", { className: "tick" }, box, shownName(this._hass, id));
     };
     const lists = this.home.rooms.map((r) => [r.id || "none", r.name || t.noRoom, r.items.filter(offered).map((i) => i.id)]);
     const listed = lists.flatMap(([, , ids]) => ids);
@@ -869,7 +938,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
       parts.push(this.section(null, [this.row("today", line(t.today, t.dayKinds[day.state])), this.row("tomorrow", line(t.tomorrow, t.dayKinds[day.attributes.tomorrow])),
         this.row("choose-day", this.choice("choose-day", t.todayIs, options, today.state, (option) => this.run("today", () => (
           this._hass.callService("select", "select_option", { entity_id: ids.today, option })))), soft(t.todayHelp), ...this.problem("today"))]));
-      const events = this.holidays?.map((e, n) => this.row(`holiday-${n}`, line(e.summary, eventDays(this._hass, e)))) || [];
+      const events = this.holidays?.map((e, n) => this.row(`holiday-${n}`, line(this.called(e.summary), eventDays(this._hass, e)))) || [];
       if (this.problems.has("holidays")) events.push(this.row("holidays", ...this.problem("holidays"), el("div", {}, this.button("retry-holidays", t.retry, () => this.askHolidays()))));
       else if (!events.length) events.push(this.row("holidays", soft(this.holidays ? t.noHolidays : t.loading)));
       parts.push(this.section(t.holidays, events), soft(t.calendarHelp), el("div", {}, this.link("/calendar", t.calendar)));

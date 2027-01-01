@@ -1,7 +1,8 @@
 // What the home page and the timings page both follow: the schedules, today's kind and the coming special days, what each AC
 // can be set to, and how a day, a time and an AC's settings are written.
 
-import { dayEntities, nameOf } from "./discover.js";
+import { dayEntities, shownName } from "./discover.js";
+import { learn } from "./names.js";
 import { GONE, Page, el } from "./page.js";
 import { listAll } from "./schedules.js";
 import { sensorsOf } from "./sensors.js";
@@ -77,7 +78,6 @@ export class LivePage extends Page {
 
   changed() {
     const { states, entities, devices, areas, language } = this._hass, ids = this.ids = dayEntities(this._hass);
-    this.items = [...this.home.whole, ...this.home.rooms.flatMap((r) => r.items)];
     const acs = this.items.filter((i) => i.kind === "ac" && i.entity);
     const depends = JSON.stringify([acs.map((i) => i.entity), states[ids.day_type]?.state, states[ids.day_type]?.attributes, states[ids.holidays]]);
     if (depends !== this.depends && this.depends !== undefined) this.ask();
@@ -107,7 +107,12 @@ export class LivePage extends Page {
     const asked = this.asked = (this.asked || 0) + 1;
     try {
       const known = await this._hass.callWS({ type: HOME });
-      if (asked === this.asked) { this.known = known; this.problems.delete("known"); }
+      if (asked === this.asked) {
+        this.known = known;
+        learn(known);
+        this.reread();
+        this.problems.delete("known");
+      }
     } catch (e) {
       if (asked === this.asked) this.problems.set("known", this.why(e));
     }
@@ -221,7 +226,7 @@ export class LivePage extends Page {
     return runs.flatMap((r) => (r.length > 2 ? [`${t.weekdays[r[0]]}–${t.weekdays[r.at(-1)]}`] : r.map((d) => t.weekdays[d]))).join(", ");
   }
 
-  nameOf(id) { return nameOf(this._hass, id); }
+  nameOf(id) { return shownName(this._hass, id); }
 
   icon(name) {
     const icon = el("ha-icon", {});

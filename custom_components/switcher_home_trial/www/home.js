@@ -4,7 +4,7 @@
 //
 // An AC or a boiler is always switched through the product's own switch (see discover.js), never climate.*.
 
-import { PRODUCT, SWITCHER } from "./discover.js";
+import { PRODUCT, SWITCHER, shownRoom } from "./discover.js";
 import { GONE, el } from "./page.js";
 import { KIND_ICON, LIVE_STYLE, LivePage, withLive } from "./live.js";
 import { LIMITS, LOW_BATTERY, degreesText } from "./sensors.js";
@@ -224,7 +224,7 @@ class Devices extends withTalk(LivePage) {
     const t = this.t, clocks = this.sensors.filter((s) => s.kind === "room"), cold = this.sensors.filter((s) => s.kind !== "room");
     const alone = (s) => s.area && clocks.filter((c) => c.area === s.area).length === 1;
     return [...Object.entries(TYPES).map(([type, kinds]) => [t.types[type], this.items.filter((i) => kinds.includes(i.kind)).map((i) => this.device(i))]),
-      [t.types.rooms, clocks.map((s) => this.thermometer(s, alone(s) ? this._hass.areas[s.area].name : s.name))], [t.types.cold, cold.map((s) => this.thermometer(s))],
+      [t.types.rooms, clocks.map((s) => this.thermometer(s, alone(s) ? shownRoom(this._hass, s.area) : s.name))], [t.types.cold, cold.map((s) => this.thermometer(s))],
     ].filter(([, rows]) => rows.length).map(([title, rows]) => this.section(title, rows));
   }
 
@@ -235,7 +235,7 @@ class Devices extends withTalk(LivePage) {
       const items = this.home.rooms.find((r) => r.id === id)?.items || [], sensors = this.sensors.filter((s) => s.area === id), clocks = sensors.filter((s) => id && s.kind === "room");
       const rows = [...items.map((i) => this.device(i)), ...sensors.filter((s) => !clocks.includes(s)).map((s) => this.thermometer(s))];
       if (!rows.length && !clocks.length) return [];
-      const section = this.section(id ? areas[id].name : t.noRoom, rows);
+      const section = this.section(id ? shownRoom(this._hass, id) : t.noRoom, rows);
       if (!rows.length) section.lastChild.remove();
       if (clocks.length) section.prepend(el("div", { className: "head" }, section.firstChild, ...clocks.map((s) => this.clockButton(s, clocks.length > 1))));
       return [section];
@@ -428,7 +428,7 @@ class Devices extends withTalk(LivePage) {
     if (!this.schedules || !item.entity) return [];
     const t = this.t, clock = this.clock, all = [item, ...this.items.filter((g) => g.members?.includes(item.id))].map((i) => i.entity);
     const found = this.schedules.filter((s) => entitiesOf(s).some((id) => all.includes(id)) || thingsOf(s, this.items).includes(item));
-    const section = this.section(t.schedules, found.length ? found.map((s) => this.row(`schedule-${s.schedule_id}`, el("div", { className: "texts" }, el("b", { textContent: s.name }), el("span", { textContent: this.nextText(s, clock) }))))
+    const section = this.section(t.schedules, found.length ? found.map((s) => this.row(`schedule-${s.schedule_id}`, el("div", { className: "texts" }, el("b", { textContent: this.called(s.name) }), el("span", { textContent: this.nextText(s, clock) }))))
       : [el("p", { className: "row soft", textContent: t.noSchedules })]);
     return [section, el("div", { className: "line" }, this.link("/switcher-home-timings", t.toTimings))];
   }
@@ -453,7 +453,7 @@ class Devices extends withTalk(LivePage) {
     if (!changes) return [];
     const when = (ms) => { const at = nowAt(this.zone, new Date(ms)); return t.at(this.pastText(at.day), this.timeText(at.minutes)); };
     const state = (s) => (item.kind === "cover" ? (isOn(s) ? t.open : t.closed) : !isOn(s) ? t.off : MODE[s] && item.kind === "ac" ? `${t.on} · ${t.modes[MODE[s]]}` : t.on);
-    const source = ({ source: [kind, name] }) => (kind === "automation" ? t.source.automation(name) : t.source[kind]);
+    const source = ({ source: [kind, name] }) => (kind === "automation" ? t.source.automation(this.called(name)) : t.source[kind]);
     return [this.section(t.changes, changes.length ? changes.slice(0, 5).map((c) => this.row(`change-${c.at}`, el("div", { className: "texts" }, el("b", { textContent: state(c.state) }), el("span", { textContent: `${when(c.at)} · ${source(c)}` }))))
       : [el("p", { className: "row soft", textContent: t.noChanges })])];
   }

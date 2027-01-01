@@ -1,6 +1,7 @@
 // Suggests a room from a device's name, in Hebrew or English. Only a suggestion: the setup page asks before using it.
 //
 // suggestRoom(name, areas) -> { id } a room the home has | { new: name } a common room it doesn't have yet | null
+// roomCalled(text) -> { he, en } the common room that is called exactly so, in either language (names.js)
 
 // Hebrew name, English name, and the words that mean it. Of two matches the longer wins; of equal ones, the first here
 const COMMON = [
@@ -35,7 +36,7 @@ const PREFIX = /^[בהולמש]{1,2}$/;   // "בסלון", "חדר הילדים"
 
 const wordsOf = (text) => text.toLowerCase().replace(/["'`’׳״]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
 
-function same(word, wanted) {
+export function same(word, wanted) {
   if (word === wanted) return true;
   return wanted.length > 2 && HEBREW.test(wanted) && word.endsWith(wanted) && PREFIX.test(word.slice(0, -wanted.length));
 }
@@ -65,6 +66,15 @@ function common(text) {
 }
 
 export const sameName = (a, b) => wordsOf(a).join(" ") === wordsOf(b).join(" ");
+
+export function roomCalled(text) {
+  const name = wordsOf(text);
+  const by = (is) => COMMON.find((room) => room.words.some((phrase) => {
+    const words = wordsOf(phrase);
+    return words.length === name.length && words.every((w, i) => is(name[i], w));
+  }));
+  return name.length ? by((a, b) => a === b) || by(same) : undefined;
+}
 
 export function suggestRoom(name, areas) {
   const own = best(areas, (a) => match(wordsOf(name), a.name));

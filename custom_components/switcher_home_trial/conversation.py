@@ -22,7 +22,7 @@ from . import timings, voice_plan, voice_rules, voice_texts, voice_timing
 from .ac_settings import NotPossible
 from .const import DOMAIN, SERVICE_TURN_ON_WITH, SWITCHER
 from .days import entity_ids
-from .names import shown_name
+from .names import is_hebrew, shown_name
 from .switch import switcher_id
 from .voice_home import Row, home_of
 from .voice_rules import AC, BOILER, CLOSE, COVER, LIGHT, OFF, ON, OPEN, Do, Look, Say
@@ -59,7 +59,8 @@ class Voice(conversation.ConversationEntity):
         now, talk = monotonic(), chat_log.conversation_id
         self._asked = {i: a for i, a in self._asked.items() if now - a[1] < REPLY_WITHIN}
         kept, _, asked_in_hebrew = self._asked.pop(talk, (None, 0, False))
-        home, hebrew = self._home(), voice_texts.in_hebrew(user_input.text, user_input.language)
+        hebrew = voice_texts.in_hebrew(user_input.text, user_input.language)
+        home = self._home(hebrew or asked_in_hebrew)
         found = voice_timing.understand(user_input.text, home, kept)
         if found is None or isinstance(found, Say) and found.others:
             result = await conversation.async_converse(
@@ -90,8 +91,11 @@ class Voice(conversation.ConversationEntity):
         said = voice_texts.ask(hebrew, found.kept.needs, found.kept.verb, [(t.family, home.label(t)) for t in found.things], rooms)
         return said, found.kept
 
-    def _home(self):
-        """The same entities as the home page shows, with their names and their rooms'"""
+    def _home(self, hebrew):
+        """The same entities as the home page shows, with their names and their rooms'. The first name is the one that is answered with"""
+        def ordered(names):
+            return tuple(sorted(dict.fromkeys(n for n in names if n), key=lambda n: is_hebrew(n) != hebrew))
+
         entities, devices, rows = er.async_get(self.hass), dr.async_get(self.hass), []
         for entity in entities.entities.values():
             state = self.hass.states.get(entity.entity_id)
@@ -103,10 +107,10 @@ class Voice(conversation.ConversationEntity):
                 names.append(device.name_by_user or device.name)
             members = state.attributes.get(ATTR_ENTITY_ID)
             rows.append(Row(
-                entity.entity_id, entity.platform, tuple(dict.fromkeys(n for n in names if n)), entity.device_id,
+                entity.entity_id, entity.platform, ordered(names), entity.device_id,
                 entity.area_id or (device.area_id if device else None), tuple(members) if isinstance(members, (list, tuple)) else None,
                 bool(device) and "plug" in (device.model or "").lower()))
-        return home_of(rows, {a.id: (a.name, *sorted(a.aliases)) for a in ar.async_get(self.hass).async_list_areas()})
+        return home_of(rows, {a.id: ordered((a.name, *sorted(a.aliases))) for a in ar.async_get(self.hass).async_list_areas()})
 
     # --- switching ---
 

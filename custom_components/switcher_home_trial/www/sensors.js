@@ -8,6 +8,7 @@
 //   parts: the entities that these are read from
 
 import { PRODUCT, SWITCHER, areaOf, nameOf } from "./discover.js";
+import { inLanguage, secondOf } from "./names.js";
 import { mentions, suggestRoom } from "./rooms.js";
 
 export const SENSOR_KINDS = ["room", "fridge", "freezer", "none"];   // as in const.py
@@ -36,6 +37,11 @@ export const thermometers = (hass) => Object.values(hass.entities).filter((e) =>
 export function nameOfSensor(hass, id) {
   const name = nameOf(hass, id), device = deviceOf(hass, id);
   return short(name) || device?.name_by_user || device?.name || name;
+}
+
+export function shownNameOfSensor(hass, id) {
+  const second = secondOf(id) || "";
+  return inLanguage(hass, nameOfSensor(hass, id), short(second) || second);
 }
 
 // Whether its name and room are its device's: the device measures one temperature, and the entity is only called so
@@ -69,7 +75,7 @@ export function sensorsOf(hass, chosen) {
   const areas = Object.keys(hass.areas), order = (area) => (area ? areas.indexOf(area) : areas.length);
   return thermometers(hass).filter((id) => SENSOR_KINDS.includes(chosen[id]) && chosen[id] !== "none").map((id) => {
     const kind = chosen[id], area = areaOf(hass, id), humid = kind === "room" ? partner(hass, id, "humidity") : null, battery = partner(hass, id, "battery");
-    return { id, kind, name: nameOfSensor(hass, id), area: areas.includes(area) ? area : null, degrees: read(hass, id), humidity: read(hass, humid),
+    return { id, kind, name: shownNameOfSensor(hass, id), area: areas.includes(area) ? area : null, degrees: read(hass, id), humidity: read(hass, humid),
       battery: read(hass, battery), parts: [id, humid, battery].filter(Boolean) };
   }).sort((a, b) => order(a.area) - order(b.area) || SENSOR_KINDS.indexOf(a.kind) - SENSOR_KINDS.indexOf(b.kind) || a.name.localeCompare(b.name));
 }

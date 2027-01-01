@@ -1,7 +1,9 @@
 // What a home has, read from Home Assistant's own areas, devices and entities. No list of rooms or devices here.
 //
-// discover(hass) -> { rooms: [{ id, name, items }], whole: [item], season }
-//   item: { id, kind, name, area, entity, members? }
+// discover(hass) -> { rooms: [{ id, name, own, items }], whole: [item], season }
+//   item: { id, kind, name, own, area, entity, members? }
+//     name    in the page's language (names.js)
+//     own     the one that Home Assistant keeps: to compare with, and to change
 //     id      what the page shows and lists it by
 //     entity  what a tap switches; null when it can't be switched yet (an AC or a boiler that isn't set up)
 //     kind    "light" | "light_group" | "ac" | "ac_group" | "boiler" | "plug" | "cover"
@@ -10,6 +12,8 @@
 //
 // Left out: hidden entities, and those with a category (a child lock, a diagnostic sensor). So a wall switch that only
 // repeats another light is left out by hiding it (the integration's options, or Home Assistant's own settings).
+
+import { inLanguage, secondOf, secondRoom } from "./names.js";
 
 export const SWITCHER = "switcher_kis";        // Home Assistant's own Switcher integration
 export const PRODUCT = "switcher_home_trial";
@@ -31,13 +35,17 @@ export function nameOf(hass, id) {
   return hass.states[id]?.attributes?.friendly_name || e?.name || device?.name_by_user || device?.name || id;
 }
 
+// As the page calls them
+export const shownName = (hass, id) => inLanguage(hass, nameOf(hass, id), secondOf(id));
+export const shownRoom = (hass, id) => inLanguage(hass, hass.areas[id].name, secondRoom(id));
+
 export function discover(hass) {
   const usable = Object.values(hass.entities).filter((e) => !e.hidden && !e.entity_category && hass.states[e.entity_id]);
   const of = (platform, ...domains) => usable.filter((e) => e.platform === platform && domains.includes(domain(e.entity_id)));
   const members = (e) => hass.states[e.entity_id].attributes?.entity_id;
   const items = [];
   const add = (kind, e, more = {}) => items.push({
-    id: e.entity_id, kind, name: nameOf(hass, e.entity_id), area: areaOf(hass, e.entity_id), entity: e.entity_id, ...more,
+    id: e.entity_id, kind, name: shownName(hass, e.entity_id), own: nameOf(hass, e.entity_id), area: areaOf(hass, e.entity_id), entity: e.entity_id, ...more,
   });
 
   const lights = of(SWITCHER, "light");
@@ -67,7 +75,7 @@ export function discover(hass) {
   const areas = Object.keys(hass.areas);   // in Home Assistant's order; one that was deleted counts as no room
   const room = (item) => (areas.includes(item.area) ? item.area : null);
   const rooms = [...areas, null]
-    .map((id) => ({ id, name: id ? hass.areas[id].name : null, items: items.filter((i) => room(i) === id && (id || !isGroup(i))) }))
+    .map((id) => ({ id, name: id ? shownRoom(hass, id) : null, own: id ? hass.areas[id].name : null, items: items.filter((i) => room(i) === id && (id || !isGroup(i))) }))
     .filter((r) => r.items.length);
   const season = items.some((i) => i.kind === "ac" && i.entity) && of(PRODUCT, "select").find((e) => e.translation_key === "season")?.entity_id;
   return { rooms, whole: items.filter((i) => isGroup(i) && !room(i)), season: season || null };

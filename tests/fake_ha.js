@@ -9,7 +9,7 @@
 // FakeHA.calls: service calls. FakeHA.ran: actions a schedule ran. FakeHA.faults: { "<step>": what goes wrong }.
 window.FakeHA = (() => {
   const F = { calls: [], ran: [], logbook: [], days: {}, listeners: new Set(), cards: [], schedules: [], tags: {}, faults: {}, lag: 150, nextId: 1,
-    version: "www", backup: "daily", also: [], known: { devices: [], skipped: [], live: [], checked: {}, unusable: {}, without_codes: [] }, flows: {},
+    version: "www", backup: "daily", also: [], known: { names: {}, rooms: {}, devices: [], skipped: [], live: [], checked: {}, unusable: {}, without_codes: [] }, flows: {},
     remote: { supported: false },
     care: { guard: { choice: "watch", on_duty: false, start: null, end: null, kept: [], warnings: [], found: [] }, phones: { there: [{ service: "mobile_app_kitchen", name: "Kitchen tablet" }], chosen: [] },
       updates: { choice: "tell", waiting: [], why: null, current: null, log: [] }, alerts: { open: [], told: [] }, sensors: {} }, notSent: [], answers: [], system: {},
@@ -153,7 +153,7 @@ window.FakeHA = (() => {
     if (F.faults[type]) return Promise.reject({ code: "unknown_error", message: F.faults[type] });
     const rename = (id, name) => attribute(id, "friendly_name", name);
     switch (type) {
-      case "switcher_home_trial/home": return Promise.resolve(copy({ version: F.version, acs: F.acs || remotes(), days: F.days, sensors: F.care.sensors }));
+      case "switcher_home_trial/home": return Promise.resolve(copy({ version: F.version, acs: F.acs || remotes(), days: F.days, sensors: F.care.sensors, names: F.known.names, rooms: F.known.rooms }));
       case "logbook/get_events": return Promise.resolve(copy(F.logbook.filter((e) => data.entity_ids.includes(e.entity_id))));
       case "backup/config/info": return Promise.resolve({ config: { schedule: { recurrence: F.backup } } });
       case "config/area_registry/list": return Promise.resolve(Object.values(w.areas));
@@ -191,10 +191,11 @@ window.FakeHA = (() => {
       case "config/entity_registry/list": return Promise.resolve(Object.values(w.entities));
       case "switcher_home_trial/setup/save":
         if (data.ac) F.known.checked[data.ac.entity_id] = data.ac.checked;
-        for (const k of ["devices", "skipped", "live"]) if (data[k]) F.known[k] = data[k];   // and the same answer as get
+        for (const k of ["devices", "skipped", "live"]) if (data[k]) F.known[k] = data[k];
+        for (const k of ["names", "rooms"]) F.known[k] = Object.fromEntries(Object.entries({ ...F.known[k], ...data[k] }).filter(([, name]) => name));   // and the same answer as get
       case "switcher_home_trial/setup/get": {
         const acs = Object.values(w.entities).filter((e) => e.entity_id.startsWith("climate."));
-        return Promise.resolve(copy({ version: F.version, loaded: true, devices: F.known.devices, skipped: F.known.skipped, live: F.known.live, without_codes: F.known.without_codes, acs: Object.fromEntries(acs.map(({ entity_id: id }) => (
+        return Promise.resolve(copy({ version: F.version, loaded: true, devices: F.known.devices, skipped: F.known.skipped, live: F.known.live, without_codes: F.known.without_codes, names: F.known.names, rooms: F.known.rooms, acs: Object.fromEntries(acs.map(({ entity_id: id }) => (
           [id, { unusable: F.known.unusable[id] || null, other_temperature: 22, checked: F.known.checked[id] || {} }]))) }));
       }
       case "switcher_home_trial/setup/group": {

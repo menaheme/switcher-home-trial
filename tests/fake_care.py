@@ -47,6 +47,7 @@ def _library():
                     async_dismiss=lambda hass, key: hass.notes.pop(key.split("-", 1)[1], None))
     commands = _module("websocket_api", websocket_command=lambda _schema: lambda f: f, require_admin=lambda f: f, async_response=lambda f: f)
     registries = {
+        "area_registry": _module("ar"),
         "device_registry": _module("dr", async_get=lambda hass: hass, async_entries_for_config_entry=lambda hass, _entry_id: hass.devices),
         "entity_registry": _module("er", async_get=lambda hass: hass,
                                    async_entries_for_device=lambda hass, device_id: [e for e in hass.entities.values() if e.device_id == device_id]),
