@@ -26,6 +26,18 @@ export const LIVE = {
 };
 export const withLive = (text) => ({ he: { ...LIVE.he, ...text.he }, en: { ...LIVE.en, ...text.en } });
 
+/** The holidays' calendar for a year from now, as Home Assistant answers */
+export function holidaysAhead(hass, calendar) {
+  const [start, end] = [0, 365 * 86400000].map((ms) => new Date(Date.now() + ms).toISOString());
+  return hass.callApi("GET", `calendars/${calendar}?start=${start}&end=${end}`);
+}
+
+/** An event's days. Its end isn't in it any more */
+export function eventDays(hass, { start, end }) {
+  const at = (when) => new Date(when.dateTime || `${when.date}T00:00:00`), first = at(start);
+  return new Intl.DateTimeFormat(hass.language, { weekday: "short", day: "numeric", month: "long", year: "numeric" }).formatRange(first, new Date(Math.max(first, at(end) - 1)));
+}
+
 export class LivePage extends Page {
   schedules = null;       // as the Scheduler lists them; null while that isn't known
 
@@ -248,6 +260,7 @@ export const LIVE_STYLE = `
   [data-kind="boiler"] { --dev: #c2410c; }
   [data-kind="plug"] { --dev: #7c3aed; }
   [data-kind="room"] { --dev: #0f766e; }
+  [data-kind="cover"] { --dev: #475569; }
   [data-kind="fridge"], [data-kind="freezer"] { --dev: #2563eb; }
   .open { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: none; text-align: start; }
   div.open { cursor: default; }

@@ -251,6 +251,13 @@ class Page(browser.PageTest):
             self.page.clock.run_for(100)
         self.fail(what)
 
+    def new(self, entity, does="on"):
+        for step in ("add", f"pick-{entity}", f"act-{does}"):
+            self.at(step).click()
+
+    def focused(self):
+        return self.js("tag => document.querySelector(tag).shadowRoot.activeElement?.dataset.id", PAGE)
+
     def saved(self):
         """Press save, wait until the list is back, and return the schedules"""
         self.at("save").click()
@@ -265,8 +272,8 @@ class Page(browser.PageTest):
         return self.js("() => FakeHA.ran")
 
     def test_the_list(self):
-        for language, texts in (("en", ("Every day", "On 07:00 · Off Sunset −0:30", "Next: Today at 17:13", "This schedule is off")),
-                                ("he", ("כל יום", "הדלקה 07:00 · כיבוי שקיעה −0:30", "הבא: היום ב-17:13", "התזמון כבוי"))):
+        for language, texts in (("en", ("Lamp · Attic", "Next: 17:13 off (Sunset −0:30)", "Sun–Thu", "This schedule is off")),
+                                ("he", ("מנורה · עליית גג", "הבא: 17:13 כיבוי (שקיעה −0:30)", "א׳–ה׳", "התזמון כבוי"))):
             with self.subTest(language):
                 home = homes.big(language)
                 self.show(home,
@@ -276,17 +283,14 @@ class Page(browser.PageTest):
                           {"name": "Rain", "timeslots": [slot("08:00:00", "switch.turn_on", "switch.iron", conditions=[when("binary_sensor.rain")])]},
                           {"name": "Shabbat", "timeslots": [slot("11:00:00", "switch.turn_on", "switch.heater_timed", conditions=[when(DAY, "shabbat")])]},
                           {"name": "Eve", "timeslots": [slot("16:00:00", entity_id="light.all_lamps", conditions=[when(DAY, "shabbat_eve"), when(DAY, "holiday_eve")], kind="or")]})
-                daily, days, _, off = texts[0], texts[1], texts[2], texts[3]
-                self.assertEqual(self.rows(), ["s-000001", "s-000002", "s-000003"])
-                lamp = self.row("s-000001").inner_text()
-                for text in (daily, days, texts[2]):
-                    self.assertIn(text, lamp)
-                self.assertIn(off, self.row("s-000002").inner_text())
-                self.assertIn("22°", self.row("s-000002").inner_text())
+                self.assertEqual(self.rows(), ["s-000002", "s-000001", "s-000003"])   # by what they switch
+                lamp, ac = (self.row(f"s-00000{n}").inner_text().split("\n") for n in (1, 2))
+                self.assertEqual([x for x in lamp if ":" in x or "·" in x], list(texts[:2]))     # every day: nothing is said about it
+                self.assertEqual([x in ac for x in texts[2:]], [True, True])
                 self.shot(f"timings-week-{language}")
                 self.at("tab-shabbat").click()
                 self.assertEqual(self.rows(), ["s-000005", "also-000001", "s-000004", "also-000001"])   # what is off, or not on Shabbat, isn't repeated
-                self.assertIn(home.t("הבא: היום ב-11:00", "Next: Today at 11:00"), self.row("s-000004").inner_text())
+                self.assertIn(home.t("הבא: 11:00 הדלקה", "Next: 11:00 on"), self.row("s-000004").inner_text())
                 self.shot(f"timings-shabbat-{language}")
                 self.at("tab-holiday").click()
                 self.assertEqual(self.rows(), ["s-000005", "also-000001", "also-000001"])
@@ -295,20 +299,142 @@ class Page(browser.PageTest):
 
     def test_today(self):
         self.show(homes.one_light("en"))
-        self.assertEqual(self.at("today").locator("option:checked").inner_text(), "By the calendar: Shabbat")
-        self.at("today").select_option("holiday")
+        tiles = self.page.locator(".tile")
+        self.assertEqual([x.split("\n") for x in tiles.all_inner_texts()], [["Today", "Change ▾", "Shabbat"], ["Tomorrow", "Regular day"]])
+        self.assertEqual([("hi" in x.get_attribute("class")) for x in tiles.all()], [True, False])
+        self.at("today").click()
+        self.assertEqual([self.at(f"kind-{k}").get_attribute("aria-pressed") for k in ("auto", "shabbat", "holiday")], ["true", "false", "false"])
+        self.shot("timings-today-en")
+        self.at("kind-holiday").click()
         self.assertEqual(self.js("() => FakeHA.calls"), [["select.select_option", {"entity_id": "select.today", "option": "holiday"}]])
+        self.until(lambda: not self.at("kind-holiday").count())
+        self.assertEqual(self.focused(), "today")
+        self.js("() => FakeHA.set({ 'select.today': 'holiday', 'sensor.day_type': 'holiday' })")
+        self.assertEqual(self.at("today").inner_text().split("\n")[-2:], ["Holiday", "Chosen by hand"])
+        self.js("() => { FakeHA.faults.service = 'broken'; }")
+        self.at("today").click()
+        self.at("kind-auto").click()
+        self.assertIn("broken", self.page.locator("[role=alert]").inner_text())
+        self.assertEqual(self.at("kind-holiday").get_attribute("aria-pressed"), "true")   # as it still is
+
+    def test_every_card_opens_its_schedule(self):
+        """With its button, and with a tap on its bar; also one of every week that is listed under Shabbat"""
+        for language in ("en", "he"):
+            self.show(homes.big(language),
+                      {"name": "Lamp", "timeslots": [slot("07:00:00", entity_id="light.attic_lamp")]},
+                      {"name": "All", "timeslots": [slot("08:00:00", entity_id="light.all_lamps")]},
+                      {"name": "Rain", "timeslots": [slot("08:00:00", "switch.turn_on", "switch.iron", conditions=[when("binary_sensor.rain")])]},
+                      {"name": "Shabbat", "timeslots": [slot("11:00:00", entity_id="light.attic_lamp", conditions=[when(DAY, "shabbat")])]},
+                      {"name": "Holiday", "timeslots": [slot("11:00:00", "switch.turn_on", "switch.upper_acs", conditions=[when(DAY, "holiday")])]})
+            for tab, cards in (("week", 3), ("shabbat", 5), ("holiday", 5)):
+                self.at(f"tab-{tab}").click()
+                ids = self.page.locator("[data-id^='edit-']").evaluate_all("all => all.map((b) => b.dataset.id)")
+                self.assertEqual((len(ids), len(set(ids))), (cards, cards))
+                for card in ids:
+                    with self.subTest(language, card=card):
+                        number = card[-6:]
+                        for part in (self.at(card), self.page.locator(".item", has=self.at(card)).locator(".track")):
+                            part.click()
+                            shown = self.at("name").input_value() if self.at("name").count() else self.page.locator("h2.step + p").inner_text()
+                            self.assertEqual(shown, {"000001": "Lamp", "000002": "All", "000003": "Rain", "000004": "Shabbat", "000005": "Holiday"}[number])
+                            self.at("cancel").click()
+                            self.assertEqual(self.focused(), card)
+
+    def test_weekly_ones_are_under_the_same_device(self):
+        self.show(homes.big("en"),
+                  {"name": "Week lamp", "timeslots": [slot("07:00:00", entity_id="light.attic_lamp")]},
+                  {"name": "Week plug", "timeslots": [slot("07:00:00", "switch.turn_on", "switch.iron")]},
+                  {"name": "Shabbat", "timeslots": [slot("11:00:00", entity_id="light.attic_lamp", conditions=[when(DAY, "shabbat")])]})
+        self.at("tab-shabbat").click()
+        cards = self.page.locator("section").nth(1).locator(".card").evaluate_all("all => all.map((c) => [c.className, ...[...c.querySelectorAll('.item')].map((i) => i.dataset.row)])")
+        self.assertEqual(cards, [["card", "s-000003", "also-000001"], ["card also", "also-000002"]])
+        weekly = self.row("also-000002").first
+        self.assertEqual((weekly.locator("[role=switch]").count(), weekly.locator(".pill").inner_text()), (0, "All week"))
+        self.assertIn("On 07:00", weekly.inner_text())
+
+    def test_what_the_name_adds(self):
+        """The device and the days are on the card already, whoever wrote them in the name, and in which language"""
+        lamp = lambda name, entity="light.study_lamp", **more: {"name": name, "timeslots": [slot("07:00:00", entity_id=entity)], **more}   # noqa: E731
+        for language, names in (("en", {"Lamp": None, "Lamp · Every day": None, "Lamp · Every day 07:00 (2)": None, "Lamp – יומי": None, "Lamp – reading": "reading", "Lamp (reading)": "reading",
+                                        "Lamp · Study · Sun–Thu, not on Shabbat and holidays": None, "Morning: Lamp": "Morning", "Lampshade": "Lampshade", "Good morning": "Good morning"}),
+                                ("he", {"מנורה – יומי": None, "מנורה · א׳–ה׳, לא בשבת וחג": None, "מנורה – ערב": "ערב", "מנורה (ערב)": "ערב", "Lamp · Every day": "Lamp", "חדר עבודה: קריאה": "קריאה"})):
+            self.show(homes.one_light(language), *map(lamp, names))
+            for n, (name, more) in enumerate(names.items(), 1):
+                with self.subTest(name):
+                    found = self.row(f"s-{n:06x}").locator(".texts .name")
+                    self.assertEqual(found.inner_text() if found.count() else None, more)
+
+    def test_what_comes_next(self):
+        lamp = lambda *slots, **more: {"name": "x", "timeslots": [slot(at, f"light.turn_{does}") for at, does in slots], **more}   # noqa: E731
+        on, off = ("18:00:00", "on"), ("18:40:00", "off")
+        for language, texts in (("en", ("18:00 on · 18:40 off", "tomorrow 07:00 on · 08:00 off", "Wednesday 18:00 on", "22:00 on · 06:00 off", "17:13 on (Sunset −0:30) · 23:00 off")),
+                                ("he", ("18:00 הדלקה · 18:40 כיבוי", "מחר 07:00 הדלקה · 08:00 כיבוי", "יום רביעי 18:00 הדלקה", "22:00 הדלקה · 06:00 כיבוי", "17:13 הדלקה (שקיעה −0:30) · 23:00 כיבוי"))):
+            self.show(homes.one_light(language), lamp(on, off), lamp(("07:00:00", "on"), ("08:00:00", "off")), lamp(on, weekdays=["wed"]), lamp(("06:00:00", "off"), ("22:00:00", "on")),
+                      lamp(("sunset-00:30:00", "on"), ("23:00:00", "off")))
+            for n, text in enumerate(texts, 1):
+                with self.subTest(language, text=text):
+                    self.assertEqual(self.row(f"s-{n:06x}").locator(".next").inner_text(), ("Next: " if language == "en" else "הבא: ") + text)
+
+    def test_the_devices_of_a_group(self):
+        self.show(homes.big("en"), {"name": "All", "timeslots": [slot("08:00:00", entity_id="light.all_lamps")]},
+                  {"name": "ACs", "timeslots": [slot("08:00:00", "switch.turn_on", "switch.upper_acs")]})
+        row = self.row("s-000001")
+        shown = lambda: row.locator(".who span").evaluate_all("all => all.map((s) => [s.textContent, s.className])")   # noqa: E731
+        self.assertEqual(shown(), [["Attic", "on"], ["Cellar", ""], ["Garden", ""]])   # all are called Lamp, so by their rooms
+        self.assertEqual(self.row("s-000002").locator(".who .on").all_inner_texts(), ["Cellar AC"])
+        self.js("() => FakeHA.set({ 'light.cellar_lamp': 'on' })")
+        self.assertEqual(shown()[1], ["Cellar", "on"])
+        more = self.at("who-000001")
+        self.assertEqual(more.inner_text(), "7 more")
+        more.click()
+        self.assertEqual((len(shown()), more.inner_text(), self.at("save").count()), (10, "Less", 0))   # and the form isn't opened
+        more.click()
+        self.assertEqual(len(shown()), 3)
+
+    def test_the_coming_holidays(self):
+        for language, texts in (("en", ("Passover", "Thu, April 22, 2027")), ("he", ("Passover", "22 באפריל 2027"))):
+            with self.subTest(language):
+                self.show(homes.one_light(language))
+                self.js("() => { FakeHA.faults.calendar = 'broken'; }")
+                self.at("tab-calendar").click()
+                self.assertIn("broken", self.page.locator("[role=alert]").inner_text())
+                self.js("() => { FakeHA.faults = {}; }")
+                self.at("again").click()
+                self.row("holiday-0").wait_for()
+                for text in texts:
+                    self.assertIn(text, self.row("holiday-0").inner_text())
+                self.assertEqual((self.page.locator("a.link").get_attribute("href"), self.at("add").count()), ("/calendar", 0))
+                self.shot(f"timings-calendar-{language}")
+
+    def test_the_steps_to_a_new_one(self):
+        for language, texts in (("en", ("Open", "Close", "Open, then close")), ("he", ("פתיחה", "סגירה", "פתיחה, ואחר כך סגירה"))):
+            with self.subTest(language):
+                self.show(homes.big(language))
+                self.at("add").click()
+                self.assertTrue(self.at("pick-light.all_lamps").inner_text().endswith({"en": "Study, Workshop, Guests", "he": "חדר עבודה, סדנה, חדר אורחים"}[language]))
+                self.shot(f"timings-pick-{language}")
+                self.at("pick-cover.shade").click()
+                self.assertEqual(tuple(self.at(f"act-{does}").inner_text() for does in ("on", "off", "both")), texts)
+                self.shot(f"timings-act-{language}")
+                self.at("cancel").click()                                   # back to the devices, and then to the list
+                self.assertEqual(self.at("pick-light.attic_lamp").count(), 1)
+                self.at("cancel").click()
+                self.assertEqual(self.focused(), "add")
+                self.new("cover.shade", "off")
+                self.at("time-0").fill("21:00")
+                made, = self.saved()
+                self.assertEqual([(a["service"], a["entity_id"]) for t in made["timeslots"] for a in t["actions"]], [("cover.close_cover", "cover.shade")])
 
     def test_a_new_one(self):
         for language, name in (("en", "Lamp · Every day"), ("he", "מנורה · כל יום")):
             with self.subTest(language):
                 self.show(homes.one_light(language))
-                self.at("add").click()
+                self.new("light.study_lamp", "both" if language == "en" else "on")
                 self.assertTrue(self.at("save").is_disabled())
-                self.at("device").select_option("light.study_lamp")
                 self.assertEqual(self.at("name").get_attribute("placeholder"), name)
                 self.at("time-0").fill("07:00")
-                self.at("add-time").click()
+                if language == "he":
+                    self.at("add-time").click()
                 self.at("time-1").fill("09:00")
                 self.shot(f"timings-form-{language}")
                 made, = self.saved()
@@ -321,8 +447,7 @@ class Page(browser.PageTest):
     def test_a_new_one_for_shabbat(self):
         self.show(homes.big("en"))
         self.at("tab-shabbat").click()
-        self.at("add").click()
-        self.at("device").select_option("switch.upper_acs")
+        self.new("switch.upper_acs")
         self.at("day-shabbat_eve").click()
         self.at("base-0").select_option("sunset")
         self.at("offset-0").fill("30")
@@ -340,7 +465,10 @@ class Page(browser.PageTest):
     def test_only_what_can_be_switched_is_offered(self):
         self.show(homes.big("en"))
         self.at("add").click()
-        offered = self.at("device").locator("option").evaluate_all("all => all.map((o) => o.value)")
+        offered = self.page.locator(".pick").evaluate_all("all => all.map((b) => b.dataset.id.slice(5))")
+        self.at("pick-light.study_lamp").click()
+        self.at("act-on").click()
+        self.assertEqual(sorted(offered), sorted(self.at("device").locator("option").evaluate_all("all => all.map((o) => o.value)")))   # where it can still be changed
         self.assertFalse([i for i in offered if i.startswith("climate.") or i == "switch.heater"])
         self.assertIn("switch.heater_timed", offered)
 
@@ -348,8 +476,7 @@ class Page(browser.PageTest):
         for answer, start, ran in (("ask-now", None, [["light.turn_on", "light.study_lamp"]]), ("ask-tomorrow", "2027-03-07", [])):
             with self.subTest(answer):
                 self.show(homes.one_light("en"))
-                self.at("add").click()
-                self.at("device").select_option("light.study_lamp")
+                self.new("light.study_lamp")
                 self.at("time-0").fill("10:00")
                 self.at("save").click()
                 self.assertIn("act as soon as it is saved", self.page.locator(".question").inner_text())
@@ -390,8 +517,7 @@ class Page(browser.PageTest):
         self.at("name").fill("Lamp · Every day")
         self.assertTrue(self.at("save").is_disabled())
         self.at("cancel").click()
-        self.at("add").click()
-        self.at("device").select_option("light.study_lamp")
+        self.new("light.study_lamp")
         self.at("time-0").fill("08:00")
         self.at("time-0").blur()
         self.assertEqual({s["name"] for s in self.saved()}, {"A", "Lamp · Every day", "Lamp · Every day 08:00"})
@@ -465,7 +591,7 @@ class Page(browser.PageTest):
 
     def test_one_that_runs_once(self):
         """A spoken one: it can be looked at, turned off and deleted here"""
-        for language, texts in (("en", ("Once: Tomorrow", "Next: Tomorrow at 20:00", "deleted by itself")), ("he", ("פעם אחת: מחר", "הבא: מחר ב-20:00", "נמחק לבד"))):
+        for language, texts in (("en", ("Once: Tomorrow", "Next: tomorrow 20:00 on", "deleted by itself")), ("he", ("פעם אחת: מחר", "הבא: מחר 20:00 הדלקה", "נמחק לבד"))):
             with self.subTest(language):
                 self.show(homes.one_light(language), self.once("2027-03-07", slot("20:00:00"), next_entries=[0], timestamps=["2027-03-07T20:00:00+02:00"]))
                 row = self.row("s-000001").inner_text()
@@ -483,9 +609,10 @@ class Page(browser.PageTest):
 
     def test_one_that_runs_once_is_listed_under_its_own_day(self):
         self.show(homes.one_light("en"), self.once("2027-03-12", slot("20:00:00")), self.once("2027-03-08", slot("20:00:00")))
-        self.assertEqual(self.rows(), ["s-000002", "s-000001"])
+        self.assertEqual(self.rows(), ["s-000002", "s-000001"])   # by their dates
         self.at("tab-shabbat").click()
         self.assertEqual(self.rows(), ["also-000001"])
+        self.assertEqual(self.page.locator(".pill").inner_text(), "Once")
 
     def test_turning_one_on_in_the_only_time_it_has(self):
         """It can't start tomorrow"""

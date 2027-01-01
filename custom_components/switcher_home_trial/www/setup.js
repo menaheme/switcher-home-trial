@@ -3,6 +3,7 @@
 // be read there is remembered, by setup_page.py. Adding a room or a device later is done on the same page.
 
 import { PRODUCT, SWITCHER, areaOf, dayEntities, nameOf } from "./discover.js";
+import { eventDays, holidaysAhead } from "./live.js";
 import { GONE, PAGE_STYLE, Page, el } from "./page.js";
 import { sameName, suggestRoom } from "./rooms.js";
 import { listAll } from "./schedules.js";
@@ -20,7 +21,6 @@ const KINDS = ["light", "ac", "boiler", "plug", "cover"];
 const DAY_KINDS = ["regular", "shabbat_eve", "shabbat", "holiday_eve", "holiday"];   // as in day_kinds.py
 const NEEDS = [2026, 12];          // Home Assistant's version
 const AC_REST_MS = 60000;          // from off to on again
-const YEAR_MS = 365 * 86400000;
 const SEEN = `${PRODUCT}-setup-step`;
 const PRODUCT_LINK = `/config/integrations/integration/${PRODUCT}`;
 
@@ -233,10 +233,9 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
   async askHolidays() {
     const id = dayEntities(this._hass).holidays, question = this.dayQuestion = (this.dayQuestion || 0) + 1;
     if (!id) return;
-    const [start, end] = [0, YEAR_MS].map((ms) => new Date(Date.now() + ms).toISOString());
     let found = null, problem = null;
     try {
-      found = await this._hass.callApi("GET", `calendars/${id}?start=${start}&end=${end}`);
+      found = await holidaysAhead(this._hass, id);
     } catch (e) {
       problem = this.why(e);
     }
@@ -870,7 +869,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
       parts.push(this.section(null, [this.row("today", line(t.today, t.dayKinds[day.state])), this.row("tomorrow", line(t.tomorrow, t.dayKinds[day.attributes.tomorrow])),
         this.row("choose-day", this.choice("choose-day", t.todayIs, options, today.state, (option) => this.run("today", () => (
           this._hass.callService("select", "select_option", { entity_id: ids.today, option })))), soft(t.todayHelp), ...this.problem("today"))]));
-      const events = this.holidays?.map((e, n) => this.row(`holiday-${n}`, line(e.summary, this.daysOf(e)))) || [];
+      const events = this.holidays?.map((e, n) => this.row(`holiday-${n}`, line(e.summary, eventDays(this._hass, e)))) || [];
       if (this.problems.has("holidays")) events.push(this.row("holidays", ...this.problem("holidays"), el("div", {}, this.button("retry-holidays", t.retry, () => this.askHolidays()))));
       else if (!events.length) events.push(this.row("holidays", soft(this.holidays ? t.noHolidays : t.loading)));
       parts.push(this.section(t.holidays, events), soft(t.calendarHelp), el("div", {}, this.link("/calendar", t.calendar)));
@@ -943,12 +942,6 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     }
     if (others.length) parts.push(soft(`${t.stays} ${others.map((d) => d.name).join(", ")}`));
     return parts;
-  }
-
-  // An event's days. Its end isn't in it any more
-  daysOf({ start, end }) {
-    const at = (when) => new Date(when.dateTime || `${when.date}T00:00:00`), first = at(start);
-    return new Intl.DateTimeFormat(this._hass.language, { weekday: "short", day: "numeric", month: "long", year: "numeric" }).formatRange(first, new Date(Math.max(first, at(end) - 1)));
   }
 }
 

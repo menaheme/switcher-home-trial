@@ -1,20 +1,29 @@
 // The timings page (in the sidebar), and the same list as a card. Shows the Scheduler's schedules by day: every day, Shabbat,
-// holidays. Adds, changes, deletes and switches them. Nothing about a home is written here. The setup page's step has the card too.
+// holidays; each in a card of its own, called after what it switches. Adds, changes, deletes and switches them, and lists the
+// coming holidays. Nothing about a home is written here. The setup page's step has the card too.
 //
 // A schedule that this page can't show whole in its form is only listed, and can be turned on and off.
 // Whatever would make the Scheduler act at once (see schedules.js) is asked about first.
 
-import { el } from "./page.js";
-import { KIND_ICON, LIVE_STYLE, LivePage, withLive } from "./live.js";
+import { COMMON, GONE, el } from "./page.js";
+import { KIND_ICON, LIVE, LIVE_STYLE, LivePage, eventDays, holidaysAhead, withLive } from "./live.js";
 import { deleteSchedule, saveSchedule, setEnabled, startOn } from "./schedules.js";
-import { SPECIAL, WEEK, addDays, barOf, daysOf, entitiesOf, inSlotNow, onceOn, read, runsOnKind, slotMinutes, turnsOff, write, wrong } from "./timing-model.js";
+import { SPECIAL, WEEK, addDays, barOf, daysOf, entitiesOf, inSlotNow, nextRun, onceOn, read, runsOnKind, slotMinutes, turnsOff, write, wrong } from "./timing-model.js";
 
-const TABS = { week: [], shabbat: ["shabbat_eve", "shabbat"], holiday: ["holiday_eve", "holiday"] };
+const TABS = { week: [], shabbat: ["shabbat_eve", "shabbat"], holiday: ["holiday_eve", "holiday"], calendar: null };
+const SHOWN = 3;   // of a group's devices, before "more"
+// What a new one can be for, in the order it is offered
+const TYPES = { groups: /_group$/, lights: /^light$/, acs: /^ac$/, others: /^(boiler|plug)$/, covers: /^cover$/ };
 
 const TEXT = withLive({
   he: {
-    title: "תזמונים", tabs: { week: "כל השבוע", shabbat: "שבת", holiday: "חגים" }, todayIs: "היום הוא", byCalendar: (kind) => `לפי היומן: ${kind}`,
-    add: "+ הוספת תזמון", none: "אין כאן תזמונים", alsoWeekly: "תזמון שבועי שפועל גם ביום הזה", onOff: (name) => `התזמון ${name}`, hours: "24 שעות",
+    title: "תזמונים", tabs: { week: "כל השבוע", shabbat: "שבת", holiday: "חגים", calendar: "לוח שנה" }, change: "שינוי", byHand: "נבחר ידנית",
+    untilTomorrow: "הבחירה היא להיום בלבד. אחרי ערב שבת או ערב חג, גם מחר יהיה שבת או חג.",
+    legend: { on: "פועל", off: "כיבוי", nothing: "ללא פעולה" }, more: (n) => `עוד ${n}`, less: "פחות", onceWord: "פעם אחת",
+    noHolidays: "אין חגים ביומן.", toCalendar: "הוספה או שינוי ביומן", calendarHelp: "כל אירוע ביומן \"חגים\" הופך את הימים שלו לחג.",
+    which: "מה לתזמן?", what: "מה לעשות?", noDevices: "אין עדיין מכשירים שאפשר לתזמן.", onThenOff: (cover) => (cover ? "פתיחה, ואחר כך סגירה" : "הדלקה, ואחר כך כיבוי"),
+    types: { groups: "קבוצות", lights: "אורות", acs: "מזגנים", others: "דוד ושקעים", covers: "תריסים" },
+    add: "+ הוספת תזמון", none: "אין כאן תזמונים", alsoWeekly: "במסגרת מקווקוות: תזמונים של \"כל השבוע\" שפועלים גם ביום הזה.", onOff: (name) => `התזמון ${name}`, hours: "24 שעות",
     does: (on, cover) => (cover ? (on ? "פתיחה" : "סגירה") : on ? "הדלקה" : "כיבוי"), startsOn: (day) => `מתחיל: ${day}`,
     newOne: "תזמון חדש", edit: "עריכת תזמון", device: "מכשיר", devices: "מכשירים", pickDevice: "בחירת מכשיר", name: "שם", days: "מתי",
     byWeek: "לפי ימי השבוע", byKind: "שבתות וחגים", skipHoly: "לא בשבת ובחג", times: "שעות", action: "פעולה", base: "לפי", fixed: "שעה קבועה", time: "שעה",
@@ -28,8 +37,13 @@ const TEXT = withLive({
     left: (n) => `נשאר תזמון שצריך למחוק ביד: ${n}`,
   },
   en: {
-    title: "Timings", tabs: { week: "All week", shabbat: "Shabbat", holiday: "Holidays" }, todayIs: "Today is", byCalendar: (kind) => `By the calendar: ${kind}`,
-    add: "+ Add a schedule", none: "No schedules here", alsoWeekly: "A weekly schedule that also runs on this day", onOff: (name) => `Schedule ${name}`, hours: "24 hours",
+    title: "Timings", tabs: { week: "All week", shabbat: "Shabbat", holiday: "Holidays", calendar: "Calendar" }, change: "Change", byHand: "Chosen by hand",
+    untilTomorrow: "This is only for today. After the eve of Shabbat or of a holiday, tomorrow is Shabbat or a holiday too.",
+    legend: { on: "On", off: "Turns off", nothing: "Nothing" }, more: (n) => `${n} more`, less: "Less", onceWord: "Once",
+    noHolidays: "There are no holidays in the calendar.", toCalendar: "Add or change days in the calendar", calendarHelp: "Every event in the calendar \"Holidays\" makes its days a holiday.",
+    which: "What is it for?", what: "What should it do?", noDevices: "There are no devices to schedule yet.", onThenOff: (cover) => (cover ? "Open, then close" : "On, then off"),
+    types: { groups: "Groups", lights: "Lights", acs: "ACs", others: "Boiler and plugs", covers: "Shutters" },
+    add: "+ Add a schedule", none: "No schedules here", alsoWeekly: "With a dashed line: schedules of \"All week\" that run on this day too.", onOff: (name) => `Schedule ${name}`, hours: "24 hours",
     does: (on, cover) => (cover ? (on ? "Open" : "Close") : on ? "On" : "Off"), startsOn: (day) => `Starts: ${day}`,
     newOne: "New schedule", edit: "Change a schedule", device: "Device", devices: "Devices", pickDevice: "Pick a device", name: "Name", days: "When",
     byWeek: "By day of the week", byKind: "Shabbat and holidays", skipHoly: "Not on Shabbat and holidays", times: "Times", action: "Action", base: "By", fixed: "A fixed time", time: "Time",
@@ -44,15 +58,44 @@ const TEXT = withLive({
   },
 });
 
+// What a schedule's own name says about its days, in either language: it can be in another one than the page
+const DAY_WORDS = new Set(["he", "en"].flatMap((l) => [...Object.values(COMMON[l].dayKinds), LIVE[l].daily, LIVE[l].notHoly, TEXT[l].tabs.week, TEXT[l].tabs.holiday])
+  .concat("יומי", "שבועי", "Daily", "Weekly").map((w) => w.toLowerCase()));
+const A_DAY = `(${["he", "en"].flatMap((l) => Object.values(LIVE[l].weekdays)).join("|")})`, WEEKDAYS = new RegExp(`^${A_DAY}(–${A_DAY})?$`, "i");
+
 const LOOK = `${LIVE_STYLE}
-  .tile:has(select) { grid-column: 1 / -1; }
+  .tiles { grid-template-columns: 1fr 1fr; }
+  button.tile { text-align: start; }
+  .tile.hi { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 10%, var(--card-background-color)); }
+  .tile .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; }
+  .tile .change { color: var(--primary-color); font-weight: 600; }
+  .panel { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--primary-color); border-radius: 14px; background: var(--card-background-color); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 4px; font-size: 12px; color: var(--secondary-text-color); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 16px; height: 8px; border-radius: 4px; background: var(--secondary-background-color, #e8ebef); }
+  .legend .on { background: var(--primary-color); }
+  .legend .no { width: 10px; height: 10px; border-radius: 50%; background: var(--disabled-text-color, #8c96a3); }
+  .cards { display: grid; gap: 12px; }
+  .card { border: 1px solid var(--divider-color); border-radius: 14px; overflow: hidden; background: var(--card-background-color); }
+  .card.also { border-style: dashed; }
+  .card .item + .item { border-top-style: dashed; }
+  .item .open { padding-bottom: 8px; }
+  .under { grid-column: 1 / -1; min-width: 0; padding: 0 14px 10px; padding-inline-end: 8px; cursor: pointer; }
+  .who { display: flex; flex-wrap: wrap; gap: 6px; }
+  .who span, .who button { min-height: 0; padding: 4px 11px; border: 0; border-radius: 14px; font-size: 13px; line-height: 1.4; color: var(--secondary-text-color);
+    background: var(--secondary-background-color, #e8ebef); overflow-wrap: anywhere; }
+  .who button { position: relative; font-weight: 600; color: var(--primary-color); }
+  .who button::after { content: ""; position: absolute; inset: -9px -4px; }
+  .who .on { color: var(--dev); background: color-mix(in srgb, var(--dev) 16%, transparent); font-weight: 600; }
+  .pill { margin-inline-end: 8px; padding: 2px 10px; border-radius: 12px; font-size: 12px; color: var(--secondary-text-color); background: var(--secondary-background-color, #e8ebef); }
+  button.pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 14px; border: 0; border-radius: 0; background: none; text-align: start; }
+  .pick + .pick { border-top: 1px solid var(--divider-color); }
+  .pick:focus-visible { outline-offset: -2px; }
   .weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .weekdays button.chip { min-width: 0; padding: 0; font-size: 14px; }
-  .list.others { border-style: dashed; margin-top: 8px; }
-  .texts .what { font-size: 14px; }
-  .texts .next { color: var(--primary-text-color); }
-  .off .open { opacity: .55; }
-  .track { position: relative; height: 12px; margin-top: 4px; border-radius: 6px; background: var(--secondary-background-color, #e8ebef); }
+  .texts .next { font-size: 14px; color: var(--primary-text-color); }
+  .off .open, .off .under { opacity: .55; }
+  .track { position: relative; height: 12px; border-radius: 6px; background: var(--secondary-background-color, #e8ebef); }
   .blk { position: absolute; top: 0; bottom: 0; min-width: 8px; border-radius: 6px; background: var(--primary-color); }
   .pt { position: absolute; top: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; border: 2px solid var(--card-background-color);
     background: var(--disabled-text-color, #8c96a3); }
@@ -64,10 +107,36 @@ const LOOK = `${LIVE_STYLE}
 class Timings extends LivePage {
   static text = TEXT;
   tab = "week";
+  choosing = false;  // whether another kind of day is being chosen for today
+  whole = new Set(); // the cards that show all the devices of their group
+  adding = null;     // a new one before it has a form: { entity? }
   form = null;       // what is edited: the form of timing-model.js, with both choices of days, `was`, and the item's ID
   asking = null;     // what waits for "now or from tomorrow": a schedule's ID, or "save"
 
-  watched() { return [...(this.schedules || []).map((s) => s.entity_id), ...this.items.flatMap((i) => (/^ac/.test(i.kind) && i.entity ? [i.entity] : []))]; }
+  watched() {
+    const inside = (s) => entitiesOf(s).flatMap((e) => { const item = this.itemOf(e); return item ? item.members || [item.id] : []; });
+    return [...(this.schedules || []).flatMap((s) => [s.entity_id, ...inside(s)]), ...this.items.flatMap((i) => (/^ac/.test(i.kind) && i.entity ? [i.entity] : []))];
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    if (this._hass && this.tab === "calendar") this.askHolidays();   // it may have been left for the calendar
+  }
+
+  // An answer to an older question is dropped
+  async askHolidays() {
+    const question = this.dayQuestion = (this.dayQuestion || 0) + 1;
+    let found = null, problem = null;
+    try {
+      found = await holidaysAhead(this._hass, this.ids.holidays);
+    } catch (e) {
+      problem = this.why(e);
+    }
+    if (question !== this.dayQuestion) return;
+    if (found) this.holidays = found;
+    problem ? this.problems.set("holidays", problem) : this.problems.delete("holidays");
+    this.draw();
+  }
 
   // Whoever holds the card (the setup page) hears that the list was read again
   async load() {
@@ -80,6 +149,7 @@ class Timings extends LivePage {
   build() {
     const t = this.t, page = el("div", { className: "page" }, ...(this.constructor.page ? this.header(t.title) : []));
     if (!this.hasScheduler) page.append(...this.alert(t.noScheduler));
+    else if (this.adding) page.append(...this.pick());
     else if (this.form) page.append(...this.editor());
     else page.append(...(this.config?.today === false ? [] : this.today()), ...this.problem("known"), ...this.problem("schedules"), ...this.list());
     return page;
@@ -90,39 +160,94 @@ class Timings extends LivePage {
   today() {
     const t = this.t, { today, day_type: type } = this.ids, states = this._hass.states;
     if (!today || !type) return [];
-    const chosen = states[today].state, kind = t.dayKinds[states[type].state], tomorrow = t.dayKinds[states[type].attributes.tomorrow];
-    const options = Object.keys(t.dayKinds).map((k) => [k, k === "auto" && chosen === "auto" && kind ? t.byCalendar(kind) : t.dayKinds[k]]);
-    return [el("div", { className: "tiles" },
-      el("div", { className: "tile" }, this.choice("today", t.todayIs, options, chosen, (option) => this.run("today", () => this._hass.callService("select", "select_option", { entity_id: today, option })))),
-      el("div", { className: "tile" }, el("span", { textContent: t.tomorrow }), el("b", { textContent: tomorrow || "…" }))),
-    ...this.problem("today")];
+    const chosen = states[today].state, kind = states[type].state, { tomorrow } = states[type].attributes, look = (k) => (SPECIAL.includes(k) ? "tile hi" : "tile");
+    const now = this.button("today", "", () => { this.choosing = !this.choosing; this.draw(); });
+    now.className = look(kind);
+    now.setAttribute("aria-expanded", this.choosing);
+    now.append(el("span", { className: "top" }, t.today, el("span", { className: "change", textContent: `${t.change} ${this.choosing ? "▴" : "▾"}` })),
+      el("b", { textContent: t.dayKinds[kind] || "…" }), ...(t.dayKinds[chosen] && chosen !== "auto" ? [el("span", { textContent: t.byHand })] : []));
+    const choose = async (option) => {
+      await this.run("today", async () => {
+        await this._hass.callService("select", "select_option", { entity_id: today, option });
+        this.choosing = false;
+      });
+      if (!this.choosing) this.shadowRoot.querySelector('[data-id="today"]')?.focus();
+    };
+    return [el("div", { className: "tiles" }, now, el("div", { className: look(tomorrow) }, el("span", { textContent: t.tomorrow }), el("b", { textContent: t.dayKinds[tomorrow] || "…" }))),
+      ...(this.choosing ? [el("div", { className: "panel" }, el("div", { className: "chips" }, ...Object.keys(t.dayKinds).map((k) => this.chip(`kind-${k}`, t.dayKinds[k], chosen === k, () => choose(k)))),
+        el("p", { className: "soft", textContent: t.untilTomorrow }))] : []),
+      ...this.problem("today")];
   }
 
   list() {
-    const t = this.t, clock = this.clock, kinds = TABS[this.tab];
-    const tabs = el("div", { className: "chips" }, ...Object.keys(this.ids.day_type ? TABS : { week: 1 }).map((k) => this.chip(`tab-${k}`, t.tabs[k], this.tab === k, () => { this.tab = k; this.draw(); })));
+    const t = this.t, clock = this.clock, kinds = TABS[this.tab], soft = (text) => el("p", { className: "soft", textContent: text });
+    const there = { week: true, shabbat: this.ids.day_type, holiday: this.ids.day_type, calendar: this.ids.holidays && this.config?.today !== false };
+    const tabs = el("div", { className: "chips" }, ...Object.keys(TABS).filter((k) => there[k]).map((k) => this.chip(`tab-${k}`, t.tabs[k], this.tab === k, () => {
+      this.tab = k;
+      this.draw();
+      if (k === "calendar") this.askHolidays();
+    })));
+    if (this.tab === "calendar") return [tabs, ...this.coming()];
     const add = this.button("add", t.add, () => this.start(null));
     add.className = "add wide";
-    if (!this.schedules) return [tabs, ...(this.problems.has("schedules") ? [this.button("again", t.retry, () => this.load())] : [el("p", { className: "soft", textContent: t.loading })])];
-    const all = this.schedules.map((s) => ({ s, days: daysOf(s, this.ids), order: this.orderOf(s, clock.sun) })).sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1] || a.s.name.localeCompare(b.s.name));
-    const rows = (found) => found.map((x) => this.schedule(x, clock));
+    if (!this.schedules) return [tabs, ...(this.problems.has("schedules") ? [this.button("again", t.retry, () => this.load())] : [soft(t.loading)])];
+    const all = this.schedules.map((s) => ({ s, days: daysOf(s, this.ids), ...this.about(s), first: Math.min(...s.timeslots.map((slot) => slotMinutes(slot.start, clock.sun))) }))
+      .sort((a, b) => a.title.localeCompare(b.title) || (onceOn(a.s) || "").localeCompare(onceOn(b.s) || "") || a.first - b.first || a.s.name.localeCompare(b.s.name));
+    const cards = (title, found) => el("section", {}, ...(title ? [el("h3", { textContent: title })] : []), found.length ? el("div", { className: "cards" }, ...found) : soft(t.none));
+    const card = (x, more = []) => el("div", { className: "card" }, this.schedule(x, clock), ...more);
+    const top = [tabs, ...(all.length ? [this.legend()] : [])];
     if (!kinds.length) {
       const week = all.filter((x) => x.days?.mode === "week"), others = all.filter((x) => !x.days);
-      return [tabs, week.length ? this.section(null, rows(week)) : el("p", { className: "soft", textContent: t.none }), ...(others.length ? [this.section(t.withCondition, rows(others))] : []), add];
+      return [...top, cards(null, week.map((x) => card(x))), ...(others.length ? [cards(t.withCondition, others.map((x) => card(x)))] : []), add];
     }
-    return [tabs, ...kinds.map((kind) => {
-      const found = all.filter((x) => x.days?.mode === "kinds" && x.days.kinds.includes(kind));
-      const weekly = all.filter((x) => x.days?.mode === "week" && this.isOn(x.s) && (onceOn(x.s) ? clock.special?.[onceOn(x.s)] === kind : runsOnKind(x.days, kind)));
-      const section = this.section(t.dayKinds[kind], found.length ? rows(found) : [el("p", { className: "row soft", textContent: t.none })]);
-      if (weekly.length) section.append(el("div", { className: "list others" }, el("p", { className: "row soft", textContent: t.alsoWeekly }), ...weekly.map((x) => this.schedule(x, clock, true))));
-      return section;
-    }), add];
+    let also = false;
+    const sections = kinds.map((kind) => {
+      const found = all.filter((x) => x.days?.mode === "kinds" && x.days.kinds.includes(kind)), under = new Map(found.map((x) => [x, []])), rest = [];
+      // What runs on such a day every week is under what the same device does only on it
+      for (const x of all.filter((y) => y.days?.mode === "week" && this.isOn(y.s) && (onceOn(y.s) ? clock.special?.[onceOn(y.s)] === kind : runsOnKind(y.days, kind)))) {
+        const devices = entitiesOf(x.s), same = found.filter((y) => entitiesOf(y.s).some((e) => devices.includes(e))).at(-1);
+        (under.get(same) || rest).push(this.schedule(x, clock, kind));
+        also = true;
+      }
+      return cards(t.dayKinds[kind], [...found.map((x) => card(x, under.get(x))), ...rest.map((row) => el("div", { className: "card also" }, row))]);
+    });
+    return [...top, ...(also ? [soft(t.alsoWeekly)] : []), ...sections, add];
   }
 
-  // By device, as the home page has them, then by the first time
-  orderOf(s, sun) {
-    const place = Math.min(...entitiesOf(s).map((id) => this.items.findIndex((i) => i.entity === id)).map((n) => (n < 0 ? 9999 : n)), 9999);
-    return [place, Math.min(...s.timeslots.map((slot) => slotMinutes(slot.start, sun)))];
+  legend() {
+    const { on, off, nothing } = this.t.legend, legend = el("div", { className: "legend" }, el("span", {}, el("i", { className: "on" }), on), el("span", {}, el("i", { className: "no" }), off), el("span", {}, el("i"), nothing));
+    legend.setAttribute("aria-hidden", "true");
+    return legend;
+  }
+
+  // The coming holidays. They are changed on Home Assistant's own calendar page
+  coming() {
+    const t = this.t, soft = (text) => el("p", { className: "soft", textContent: text }), failed = this.problems.has("holidays");
+    const days = (this.holidays || []).map((e, n) => this.row(`holiday-${n}`, el("b", { textContent: e.summary }), el("span", { className: "soft", textContent: eventDays(this._hass, e) })));
+    return [...this.problem("holidays"), ...(failed ? [this.button("again", t.retry, () => this.askHolidays())] : []),
+      ...(days.length ? [this.section(t.tabs.holiday, days)] : failed ? [] : [soft(this.holidays ? t.noHolidays : t.loading)]),
+      soft(t.calendarHelp), el("div", {}, this.link("/calendar", t.toCalendar))];
+  }
+
+  roomOf(item) { return this.home.rooms.find((r) => r.items.includes(item))?.name; }
+
+  // With its room, when another device has the same name
+  labelOf(item) {
+    const room = this.roomOf(item);
+    return room && this.items.some((i) => i !== item && i.name === item.name) ? `${item.name} · ${room}` : item.name;
+  }
+
+  // A schedule by what it switches, and `more`: what its own name says beyond that and its days
+  about(s) {
+    const items = entitiesOf(s).map((e) => this.itemOf(e) || { name: this.nameOf(e) }), labels = items.map((i) => (i.id ? this.labelOf(i) : i.name));
+    const title = !labels.length ? s.name || "" : labels.length > SHOWN ? `${labels[0]} +${labels.length - 1}` : labels.join(", ");
+    const names = [title, ...items.map((i) => i.name)].sort((a, b) => b.length - a.length), rooms = items.map((i) => this.roomOf(i));
+    const more = (s.name || "").split(/\s+[–—·-]\s+|:\s+|,\s+/).map((part) => {
+      const name = names.find((n) => part === n || part.startsWith(`${n} `)), rest = (name ? part.slice(name.length) : part).trim().replace(/^\((.*)\)$/, "$1");
+      const days = rest.replace(/\s*\(\d+\)$/, "").replace(/\s*\d\d:\d\d$/, "");
+      return !days || /^\+?\d+$/.test(days) || rooms.includes(days) || DAY_WORDS.has(days.toLowerCase()) || WEEKDAYS.test(days) ? "" : rest;
+    }).filter(Boolean).join(" · ");
+    return { title, more, items, members: items.length === 1 ? items[0].members || [] : items.flatMap((i) => i.members || i.id || []) };
   }
 
   itemOf(entity) { return this.items.find((i) => i.entity === entity); }
@@ -137,32 +262,70 @@ class Timings extends LivePage {
       name: names.length > 3 ? `${names[0]} +${names.length - 1}` : names.join(", ") };
   }
 
-  schedule({ s, days }, clock, repeated = false) {
-    const t = this.t, id = s.schedule_id, on = this.isOn(s), items = entitiesOf(s).map((e) => this.itemOf(e) || { name: this.nameOf(e) });
-    const icon = el("span", { className: "circle" }, this.icon(KIND_ICON[items[0]?.kind] || "calendar-clock"));
-    const line = (className, text) => (text ? [el("span", { className, textContent: text })] : []);
-    const texts = el("span", { className: "texts" }, el("b", { textContent: s.name || items.map((i) => i.name).join(", ") }),
-      ...line("device", items.map((i) => i.name).join(", ")), ...line("what", s.timeslots.map((slot) => this.slotText(slot)).join(" · ")),
-      ...line("days", this.daysText(s)), ...line("next", repeated ? "" : this.nextText(s, clock)), this.bar(s, clock.sun));
-    const item = el("div", { className: `item${on ? "" : " off"}` });
-    item.dataset.row = `${repeated ? "also" : "s"}-${id}`;
-    if (items[0]?.kind) item.dataset.kind = items[0].kind;
-    if (repeated) {
-      item.append(el("div", { className: "open" }, icon, texts));
-      return item;
-    }
-    const open = this.button(`edit-${id}`, "", () => this.start(s));
+  // `also`: the kind of day it is listed under, though it runs every week
+  schedule({ s, days, title, more, items, members }, clock, also = null) {
+    const t = this.t, id = s.schedule_id, on = this.isOn(s), key = also ? `also-${also}-${id}` : id, line = (className, text) => (text ? [el("span", { className, textContent: text })] : []);
+    const daily = days?.mode === "week" && days.weekdays.length === 7 && !days.notHoly && !onceOn(s);
+    const open = this.button(`edit-${key}`, "", () => this.start(s, key));
     open.className = "open";
-    open.append(icon, texts);
+    open.append(el("span", { className: "circle" }, this.icon(KIND_ICON[items[0]?.kind] || "calendar-clock")), el("span", { className: "texts" }, el("b", { textContent: title }), ...line("name", more),
+      ...line("next", also ? this.timesText(s) : this.nextLine(s, clock)), ...line("days", daily ? "" : this.daysText(s))));
+    const item = el("div", { className: `item${on ? "" : " off"}` }, open);
+    item.dataset.row = `${also ? "also" : "s"}-${id}`;
+    if (items[0]?.kind) item.dataset.kind = items[0].kind;
     const gone = !this._hass.states[s.entity_id] || this._hass.states[s.entity_id].state === "unavailable";
-    item.append(open, this.toggle(`on-${id}`, t.onOff(s.name), on, () => this.turn(s, !on), { disabled: gone, busy: this.working.has(id) }),
-      el("div", { className: "more" }, ...this.problem(id), ...(this.asking === id ? [this.question(t.nowOn, t.turnOnNow, () => this.turn(s, true, "now"), onceOn(s) ? null : () => this.turn(s, true, "tomorrow"))] : [])));
+    item.append(also ? el("span", { className: "pill", textContent: onceOn(s) ? t.onceWord : t.tabs.week }) : this.toggle(`on-${id}`, t.onOff(s.name || title), on, () => this.turn(s, !on), { disabled: gone, busy: this.working.has(id) }));
+    // The button above is what the keyboard opens it with; a tap on the rest of the card does it too
+    for (const part of [...(members.length ? [this.who(key, members)] : []), this.bar(s, clock.sun)]) {
+      const under = el("div", { className: "under" }, part);
+      under.addEventListener("click", (e) => { if (!e.target.closest("button")) this.start(s, key); });
+      item.append(under);
+    }
+    if (!also) item.append(el("div", { className: "more" }, ...this.problem(id), ...(this.asking === id ? [this.question(t.nowOn, t.turnOnNow, () => this.turn(s, true, "now"), onceOn(s) ? null : () => this.turn(s, true, "tomorrow"))] : [])));
     return item;
   }
 
+  membersOf(ids) { return ids.map((id) => this.items.find((i) => i.id === id) || { id, name: this.nameOf(id) }); }
+
+  // By its room, when another one in the same group has the same name
+  amongst(item, items) { return (items.some((i) => i !== item && i.name === item.name) && this.roomOf(item)) || item.name; }
+
+  // The devices of a group, coloured when they are on
+  who(key, members) {
+    const t = this.t, items = this.membersOf(members);
+    const few = items.length <= SHOWN + 1, all = few || this.whole.has(key), box = el("div", { className: "who" });
+    for (const i of all ? items : items.slice(0, SHOWN)) {
+      const state = this._hass.states[i.id]?.state;
+      box.append(el("span", { className: state && !["off", "closed", ...GONE].includes(state) ? "on" : "", textContent: this.amongst(i, items) }));
+    }
+    if (few) return box;
+    const more = this.button(`who-${key}`, all ? t.less : t.more(items.length - SHOWN), () => { all ? this.whole.delete(key) : this.whole.add(key); this.draw(); });
+    more.setAttribute("aria-expanded", all);
+    box.append(more);
+    return box;
+  }
+
+  doesText(slot) { return this.t.does(!turnsOff(slot), (slot.actions[0]?.service || "").startsWith("cover.")); }
+
   slotText(slot) {
-    const { service = "", service_data: data = {} } = slot.actions[0] || {}, settings = this.settingsText(data || {});
-    return `${this.t.does(!turnsOff(slot), service.startsWith("cover."))} ${this.startText(slot.start)}${settings && ` (${settings})`}`;
+    const settings = this.settingsText(slot.actions[0]?.service_data || {});
+    return `${this.doesText(slot)} ${this.startText(slot.start)}${settings && ` (${settings})`}`;
+  }
+
+  timesText(s) { return s.timeslots.map((slot) => this.slotText(slot)).join(" · "); }
+
+  // "Next: tomorrow 18:00 on · 18:40 off". Empty while the coming days aren't known
+  nextLine(s, clock) {
+    const t = this.t, next = this.isOn(s) ? nextRun(s, clock) : null;
+    if (!this.isOn(s)) return t.isOff;
+    if (!next) return next === null ? t.noNext : "";
+    const step = (slot, minutes, about) => {
+      const more = [/^sun/.test(slot.start) && this.startText(slot.start), this.settingsText(slot.actions[0]?.service_data || {})].filter(Boolean).join(" · ");
+      return `${about ? t.about : ""}${this.timeText(minutes)} ${this.doesText(slot).toLowerCase()}${more && ` (${more})`}`;
+    };
+    const first = s.timeslots[next.slot], order = [...s.timeslots].sort((a, b) => slotMinutes(a.start, clock.sun) - slotMinutes(b.start, clock.sun)), after = order[(order.indexOf(first) + 1) % order.length];
+    const day = next.day === clock.now.day ? "" : `${next.day === this.tomorrow ? t.tomorrow.toLowerCase() : this.dayText(next.day)} `;
+    return t.next([day + step(first, next.minutes, next.about), ...(!turnsOff(first) && turnsOff(after) ? [step(after, slotMinutes(after.start, clock.sun), day && /^sun/.test(after.start))] : [])].join(" · "));
   }
 
   bar(s, sun) {
@@ -179,8 +342,9 @@ class Timings extends LivePage {
       point.style.left = part(p.at);
       track.append(point);
     }
-    const bar = el("span", { dir: "ltr" }, track, el("span", { className: "hours" }, ...["00", "06", "12", "18", "24"].map((h) => el("span", { textContent: h }))));
-    bar.setAttribute("aria-hidden", "true");
+    const bar = el("div", { dir: "ltr" }, track, el("span", { className: "hours" }, ...["00", "06", "12", "18", "24"].map((h) => el("span", { textContent: h }))));
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", this.timesText(s));
     return bar;
   }
 
@@ -203,22 +367,65 @@ class Timings extends LivePage {
     });
   }
 
-  // --- the form ---
+  // --- a new one, until it has a form ---
 
-  start(s) {
-    const form = s && read(s, this.ids, this.clock.now.day), usual = { mode: this.tab === "week" ? "week" : "kinds", weekdays: [...WEEK], notHoly: false, kinds: this.tab === "week" ? ["shabbat"] : [this.tab] };
-    this.asking = this.removing = null;
-    for (const key of ["save", "remove"]) this.problems.delete(key);
-    if (s && !(form && this.itemFor(form))) this.form = { was: s, readOnly: true };
-    else this.form = form ? { ...form, was: s, days: { ...usual, ...form.days }, times: form.times.map((x) => ({ ...x, before: x.offset < 0 })) } : { was: null, name: "", entity: "", days: usual, times: [{ on: true, base: "fixed", time: "" }] };
-    this.opened = s ? `edit-${s.schedule_id}` : "add";
+  // First what it is for, then what it does
+  pick() {
+    const t = this.t, title = el("h2", { className: "step", textContent: t.newOne, tabIndex: -1 }), item = this.itemOf(this.adding.entity);
+    const back = this.button("cancel", item ? t.back : t.cancel, () => (item ? this.step({}) : this.close()));
+    if (item) {
+      const cover = item.kind === "cover", act = (id, text, ...does) => this.button(`act-${id}`, text, () => this.begin(item.entity, does));
+      return [title, el("p", { textContent: this.labelOf(item) }), el("h3", { textContent: t.what }),
+        act("on", t.does(true, cover), true), act("off", t.does(false, cover), false), act("both", t.onThenOff(cover), true, false), back];
+    }
+    const sections = Object.entries(TYPES).map(([type, kinds]) => [type, this.items.filter((i) => i.entity && kinds.test(i.kind))]).filter(([, items]) => items.length);
+    return [title, el("p", { textContent: sections.length ? t.which : t.noDevices }), ...sections.map(([type, items]) => this.section(t.types[type], items.map((i) => this.offered(i)))), back];
+  }
+
+  offered(item) {
+    const b = this.button(`pick-${item.entity}`, "", () => this.step({ entity: item.entity }));
+    const what = item.members ? this.membersOf(item.members).map((i, _, all) => this.amongst(i, all)).join(", ") : this.roomOf(item);
+    b.className = "pick";
+    b.dataset.kind = item.kind;
+    b.append(el("span", { className: "circle" }, this.icon(KIND_ICON[item.kind])), el("span", { className: "texts" }, el("b", { textContent: item.name }), ...(what ? [el("span", { textContent: what })] : [])));
+    return b;
+  }
+
+  step(adding) {
+    this.adding = adding;
+    this.show();
+  }
+
+  begin(entity, does) {
+    const week = this.tab === "week";
+    this.adding = null;
+    this.form = { was: null, name: "", entity, days: { mode: week ? "week" : "kinds", weekdays: [...WEEK], notHoly: false, kinds: [week ? "shabbat" : this.tab] }, times: does.map((on) => ({ on, base: "fixed", time: "" })) };
+    this.show();
+  }
+
+  // Another screen of the same page
+  show() {
     this.draw();
     this.shadowRoot.querySelector("h2.step").focus();
     this.scrollIntoView({ block: "start" });
   }
 
+  // --- the form ---
+
+  // Opens a schedule from one of its cards, or the steps to a new one
+  start(s, card) {
+    this.asking = this.removing = null;
+    for (const key of ["save", "remove"]) this.problems.delete(key);
+    this.opened = s ? `edit-${card}` : "add";
+    if (!s) return this.step({});
+    const form = read(s, this.ids, this.clock.now.day);
+    if (!(form && this.itemFor(form))) this.form = { was: s, readOnly: true };
+    else this.form = { ...form, was: s, days: { weekdays: [...WEEK], notHoly: false, kinds: ["shabbat"], ...form.days }, times: form.times.map((x) => ({ ...x, before: x.offset < 0 })) };
+    return this.show();
+  }
+
   close(said) {
-    this.form = this.asking = null;
+    this.form = this.adding = this.asking = null;
     this.draw();
     this.shadowRoot.querySelector(`[data-id="${this.opened}"]`)?.focus();
     if (said) this.say(said);

@@ -98,7 +98,7 @@ export class HomeCard extends HTMLElement {
   }
 }
 
-const COMMON = {
+export const COMMON = {
   he: {
     menu: "תפריט", loading: "טוען…", retry: "ניסיון נוסף", lost: "אין חיבור ל-Home Assistant", failed: (why) => `לא הצליח: ${why}`,
     updated: "התוסף עודכן מאז שהדף נפתח.", refresh: "רענון הדף", gone: "לא מחובר", noRoom: "ללא חדר", today: "היום", tomorrow: "מחר",

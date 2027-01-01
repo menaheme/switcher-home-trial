@@ -44,9 +44,11 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   AC's room temperature; fridges and freezers are listed too. One that is too warm, or has a low battery, is marked, and a tap opens its
   history.
 - **A timings page**, "Timings" in the sidebar, also for everyone: adds, changes, deletes and switches schedules of the
-  [Scheduler component](https://github.com/nielsfaber/scheduler-component). They can run on days of the week, or on Shabbat, holidays and
-  their eves, at a time or by the sun, and turn an AC on with settings of their own. Before anything that would switch a device at
-  once, it asks.
+  [Scheduler component](https://github.com/nielsfaber/scheduler-component). Each one is a card: what it switches, what it does next, its
+  hours on a bar from midnight to midnight, and which devices of a group are on now. A tap opens it. They can run on days of the week, or
+  on Shabbat, holidays and their eves, at a time or by the sun, and turn an AC on with settings of their own. Under Shabbat and
+  holidays it also shows what runs then every week. The page says what kind of day today and tomorrow are, lets you choose another for
+  today, and lists the coming year's holidays. Before anything that would switch a device at once, it asks.
 - **Speaking to the home,** in Hebrew or English: tap "Speak" on the home page and say what to do. It is sent when you stop
   speaking. The browser turns the speech into text, so this needs a secure (https) address and a browser that can listen. Elsewhere, and
   in the Home Assistant app, the button is "Ask": you type, or use the microphone of the phone's own keyboard. It listens only after a tap,

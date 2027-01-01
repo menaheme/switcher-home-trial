@@ -448,9 +448,9 @@ class Setup(browser.PageTest):
 
     def test_timings(self):
         self.show(homes.lights_only("en"), "timings", before=self.SCHEDULE)
-        self.assertIn("On 20:00", self.row("s-1").inner_text())
+        self.assertIn("20:00 on", self.row("s-1").inner_text())
         self.assertEqual(self.page.locator("[data-row^='s-']").count(), 2)      # each once, and no list of devices
-        self.assertEqual([self.at(i).count() for i in ("none-needed", "today")], [0, 0])
+        self.assertEqual([self.at(i).count() for i in ("none-needed", "today", "tab-calendar")], [0, 0, 0])
         self.assertIn("timings", self.done())
         self.fits()
         self.shot("setup-timings-en")
@@ -459,8 +459,8 @@ class Setup(browser.PageTest):
         self.show(homes.lights_only("he"), "timings")
         self.at("none-needed").wait_for()
         self.assertNotIn("timings", self.done())
-        self.tap("add")
-        self.at("device").select_option("light.garden_all")
+        for step in ("add", "pick-light.garden_all", "act-on"):
+            self.tap(step)
         self.at("time-0").fill("20:00")
         self.at("name").fill("ער")
         self.at("name").focus()
