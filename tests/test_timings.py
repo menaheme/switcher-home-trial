@@ -347,10 +347,14 @@ class Page(browser.PageTest):
                   {"name": "Shabbat", "timeslots": [slot("11:00:00", entity_id="light.attic_lamp", conditions=[when(DAY, "shabbat")])]})
         self.at("tab-shabbat").click()
         cards = self.page.locator("section").nth(1).locator(".card").evaluate_all("all => all.map((c) => [c.className, ...[...c.querySelectorAll('.item')].map((i) => i.dataset.row)])")
-        self.assertEqual(cards, [["card", "s-000003", "also-000001"], ["card also", "also-000002"]])
+        self.assertEqual(cards, [["card", "s-000003", "also-000001"], ["card", "also-000002"]])
         weekly = self.row("also-000002").first
         self.assertEqual((weekly.locator("[role=switch]").count(), weekly.locator(".pill").inner_text()), (0, "All week"))
         self.assertIn("On 07:00", weekly.inner_text())
+        look = [self.row(r).last.evaluate("(e) => { const s = getComputedStyle(e); return [s.backgroundColor, s.borderBottomStyle]; }") for r in ("s-000003", "also-000001", "also-000002")]
+        self.assertEqual(look[1], look[2])
+        self.assertTrue(all(own != week for own, week in zip(look[0], look[1])), look)   # seen at a glance
+        self.shot("timings-joined-en")
 
     def test_what_the_name_adds(self):
         """The device and the days are on the card already, whoever wrote them in the name, and in which language"""

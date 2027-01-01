@@ -23,7 +23,7 @@ const TEXT = withLive({
     noHolidays: "אין חגים ביומן.", toCalendar: "הוספה או שינוי ביומן", calendarHelp: "כל אירוע ביומן \"חגים\" הופך את הימים שלו לחג.",
     which: "מה לתזמן?", what: "מה לעשות?", noDevices: "אין עדיין מכשירים שאפשר לתזמן.", onThenOff: (cover) => (cover ? "פתיחה, ואחר כך סגירה" : "הדלקה, ואחר כך כיבוי"),
     types: { groups: "קבוצות", lights: "אורות", acs: "מזגנים", others: "דוד ושקעים", covers: "תריסים" },
-    add: "+ הוספת תזמון", none: "אין כאן תזמונים", alsoWeekly: "במסגרת מקווקוות: תזמונים של \"כל השבוע\" שפועלים גם ביום הזה.", onOff: (name) => `התזמון ${name}`, hours: "24 שעות",
+    add: "+ הוספת תזמון", none: "אין כאן תזמונים", alsoWeekly: "ברקע אפור: תזמונים של \"כל השבוע\" שפועלים גם ביום הזה.", onOff: (name) => `התזמון ${name}`, hours: "24 שעות",
     does: (on, cover) => (cover ? (on ? "פתיחה" : "סגירה") : on ? "הדלקה" : "כיבוי"), startsOn: (day) => `מתחיל: ${day}`,
     newOne: "תזמון חדש", edit: "עריכת תזמון", device: "מכשיר", devices: "מכשירים", pickDevice: "בחירת מכשיר", name: "שם", days: "מתי",
     byWeek: "לפי ימי השבוע", byKind: "שבתות וחגים", skipHoly: "לא בשבת ובחג", times: "שעות", action: "פעולה", base: "לפי", fixed: "שעה קבועה", time: "שעה",
@@ -43,7 +43,7 @@ const TEXT = withLive({
     noHolidays: "There are no holidays in the calendar.", toCalendar: "Add or change days in the calendar", calendarHelp: "Every event in the calendar \"Holidays\" makes its days a holiday.",
     which: "What is it for?", what: "What should it do?", noDevices: "There are no devices to schedule yet.", onThenOff: (cover) => (cover ? "Open, then close" : "On, then off"),
     types: { groups: "Groups", lights: "Lights", acs: "ACs", others: "Boiler and plugs", covers: "Shutters" },
-    add: "+ Add a schedule", none: "No schedules here", alsoWeekly: "With a dashed line: schedules of \"All week\" that run on this day too.", onOff: (name) => `Schedule ${name}`, hours: "24 hours",
+    add: "+ Add a schedule", none: "No schedules here", alsoWeekly: "On gray: schedules of \"All week\" that run on this day too.", onOff: (name) => `Schedule ${name}`, hours: "24 hours",
     does: (on, cover) => (cover ? (on ? "Open" : "Close") : on ? "On" : "Off"), startsOn: (day) => `Starts: ${day}`,
     newOne: "New schedule", edit: "Change a schedule", device: "Device", devices: "Devices", pickDevice: "Pick a device", name: "Name", days: "When",
     byWeek: "By day of the week", byKind: "Shabbat and holidays", skipHoly: "Not on Shabbat and holidays", times: "Times", action: "Action", base: "By", fixed: "A fixed time", time: "Time",
@@ -76,9 +76,12 @@ const LOOK = `${LIVE_STYLE}
   .legend .on { background: var(--primary-color); }
   .legend .no { width: 10px; height: 10px; border-radius: 50%; background: var(--disabled-text-color, #8c96a3); }
   .cards { display: grid; gap: 12px; }
-  .card { border: 1px solid var(--divider-color); border-radius: 14px; overflow: hidden; background: var(--card-background-color); }
-  .card.also { border-style: dashed; }
-  .card .item + .item { border-top-style: dashed; }
+  .card .item { border: 1px solid var(--divider-color); background: var(--card-background-color); }
+  .card .item.also { border: 1px dashed color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
+    background: color-mix(in srgb, var(--card-background-color) 45%, var(--secondary-background-color, #e8ebef)); }
+  .card .item + .item { border-top: 0; }
+  .card .item:first-child { border-start-start-radius: 14px; border-start-end-radius: 14px; }
+  .card .item:last-child { border-end-start-radius: 14px; border-end-end-radius: 14px; }
   .item .open { padding-bottom: 8px; }
   .under { grid-column: 1 / -1; min-width: 0; padding: 0 14px 10px; padding-inline-end: 8px; cursor: pointer; }
   .who { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -87,7 +90,8 @@ const LOOK = `${LIVE_STYLE}
   .who button { position: relative; font-weight: 600; color: var(--primary-color); }
   .who button::after { content: ""; position: absolute; inset: -9px -4px; }
   .who .on { color: var(--dev); background: color-mix(in srgb, var(--dev) 16%, transparent); font-weight: 600; }
-  .pill { margin-inline-end: 8px; padding: 2px 10px; border-radius: 12px; font-size: 12px; color: var(--secondary-text-color); background: var(--secondary-background-color, #e8ebef); }
+  .pill { margin-inline-end: 8px; padding: 3px 10px; border: 1px solid var(--divider-color); border-radius: 13px; font-size: 12px; font-weight: 600; white-space: nowrap;
+    color: var(--secondary-text-color); background: var(--card-background-color); }
   button.pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 14px; border: 0; border-radius: 0; background: none; text-align: start; }
   .pick + .pick { border-top: 1px solid var(--divider-color); }
   .pick:focus-visible { outline-offset: -2px; }
@@ -100,6 +104,9 @@ const LOOK = `${LIVE_STYLE}
   .pt { position: absolute; top: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; border: 2px solid var(--card-background-color);
     background: var(--disabled-text-color, #8c96a3); }
   .pt.on { background: var(--primary-color); }
+  .also .track, .also .who span { background: color-mix(in srgb, var(--secondary-text-color) 18%, transparent); }
+  .also .who .on { background: color-mix(in srgb, var(--dev) 16%, transparent); }
+  .also .blk, .also .pt.on { background: color-mix(in srgb, var(--primary-color) 65%, var(--card-background-color)); }
   .hours { display: flex; justify-content: space-between; font-size: 11px; font-variant-numeric: tabular-nums; }
   button.add { border-style: dashed; color: var(--primary-color); min-height: 52px; }
   .question { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--primary-color); border-radius: 14px; }`;
@@ -209,7 +216,7 @@ class Timings extends LivePage {
         (under.get(same) || rest).push(this.schedule(x, clock, kind));
         also = true;
       }
-      return cards(t.dayKinds[kind], [...found.map((x) => card(x, under.get(x))), ...rest.map((row) => el("div", { className: "card also" }, row))]);
+      return cards(t.dayKinds[kind], [...found.map((x) => card(x, under.get(x))), ...rest.map((row) => el("div", { className: "card" }, row))]);
     });
     return [...top, ...(also ? [soft(t.alsoWeekly)] : []), ...sections, add];
   }
@@ -270,7 +277,7 @@ class Timings extends LivePage {
     open.className = "open";
     open.append(el("span", { className: "circle" }, this.icon(KIND_ICON[items[0]?.kind] || "calendar-clock")), el("span", { className: "texts" }, el("b", { textContent: title }), ...line("name", more),
       ...line("next", also ? this.timesText(s) : this.nextLine(s, clock)), ...line("days", daily ? "" : this.daysText(s))));
-    const item = el("div", { className: `item${on ? "" : " off"}` }, open);
+    const item = el("div", { className: `item${on ? "" : " off"}${also ? " also" : ""}` }, open);
     item.dataset.row = `${also ? "also" : "s"}-${id}`;
     if (items[0]?.kind) item.dataset.kind = items[0].kind;
     const gone = !this._hass.states[s.entity_id] || this._hass.states[s.entity_id].state === "unavailable";
