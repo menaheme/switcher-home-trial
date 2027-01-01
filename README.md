@@ -30,7 +30,7 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   - groups: it suggests one for each room's lights and one for all ACs that work. You can also make groups of your own, choose what is in
     each, and rename or remove them. When a light moves to another room, it offers to update both rooms' groups;
   - Shabbat and holidays: what today and tomorrow are, and the coming year's holidays;
-  - timings: which devices have one here, and the way to the page that adds them;
+  - timings: the list from the timings page, to add those that the Switcher app has now;
   - moving over from the Switcher app: you turn off each device's timings there, and tick it here;
   - looking after the home: which phones get alerts, what the guard does, and what is done with updates;
   - reaching the home from outside, for whoever wants it (below).
@@ -57,7 +57,8 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
   subscription. Home Assistant sends nothing out for it, but the browser may send the recording to the company that makes it. A boiler still turns itself off. The Assist button of the Home Assistant app
   does the same once you choose this integration as your assistant's conversation agent. The setup page can hide the Switcher's own
   switches from Home Assistant's assistant, which knows nothing of the boiler's time.
-- **The first page:** the setup page can make "Home" the page that Home Assistant opens with, for everyone who didn't choose another.
+- **The first page:** once it is added, Home Assistant opens with "Home", for everyone who didn't choose another page. If a first page was
+  already chosen for everyone, it stays. The setup page changes this, and removing the integration takes it back.
 - **A Shabbat and holiday guard:** from sunset on the eve until 20 minutes after sunset at the end, it notices a device that isn't as its
   last timing left it. It starts by only watching. You can have it put the device back, or turn it off. It keeps only devices that have a
   timing for those days, never moves a shutter, and stops correcting a device after 3 times in an hour.

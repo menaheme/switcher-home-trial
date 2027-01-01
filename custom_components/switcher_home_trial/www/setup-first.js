@@ -1,5 +1,6 @@
 // The setup page's part about the page that Home Assistant opens with. Its own first page has no Switcher switches as people
-// look for them, so the home page can take its place. When the integration is removed or disabled, panels.py takes that back.
+// look for them, so panels.py puts the home page there when the integration is added, unless a page was already chosen, and takes
+// that back when it is removed or disabled. Here it can be changed.
 
 import { el } from "./page.js";
 import { firstPage, setFirstPage } from "./setup-actions.js";
@@ -9,11 +10,11 @@ const HOME = "switcher-home";     // panels.py
 export const FIRST_TEXT = {
   he: {
     first: "הדף הראשון", firstHelp: "כשפותחים את Home Assistant מופיע דף כללי שלו. אפשר שבמקומו ייפתח הדף \"הבית\", אצל כל מי שלא בחר לעצמו דף אחר.",
-    firstSet: "לפתוח ב\"הבית\"", firstIs: "Home Assistant נפתח בדף \"הבית\".", firstBack: "לחזור לדף של Home Assistant", firstSaving: "שומר…",
+    firstSet: "לפתוח ב\"הבית\"", firstIs: "Home Assistant נפתח בדף \"הבית\", אצל כל מי שלא בחר לעצמו דף אחר.", firstBack: "לחזור לדף של Home Assistant", firstSaving: "שומר…",
   },
   en: {
     first: "The first page", firstHelp: "Home Assistant opens with a general page of its own. It can open with \"Home\" instead, for everyone who didn't choose another page.",
-    firstSet: "Open with \"Home\"", firstIs: "Home Assistant opens with \"Home\".", firstBack: "Back to Home Assistant's own page", firstSaving: "Saving…",
+    firstSet: "Open with \"Home\"", firstIs: "Home Assistant opens with \"Home\", for everyone who didn't choose another page.", firstBack: "Back to Home Assistant's own page", firstSaving: "Saving…",
   },
 };
 

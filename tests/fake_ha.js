@@ -140,6 +140,7 @@ window.FakeHA = (() => {
 
   function callWS(msg) {
     if (msg.type !== "scheduler") return other(msg);
+    if (F.faults.scheduler) return Promise.reject({ code: "unknown_error", message: F.faults.scheduler });
     // Until it was added, a schedule is listed with nothing but these
     return Promise.resolve(copy(F.schedules.map(({ listed, broken, ...s }) => (listed ? { next_entries: [], timestamps: [], ...s }
       : { next_entries: [], timestamps: [], name: "", entity_id: s.entity_id, tags: [] }))));

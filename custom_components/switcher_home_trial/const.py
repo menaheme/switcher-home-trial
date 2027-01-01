@@ -13,6 +13,7 @@ GUARD_OFF, GUARD_WATCH, GUARD_KEEP = GUARD_CHOICES = "off", "watch", "keep"   # 
 CONF_UPDATES = "updates"    # what is done about a new version, one of:
 UPDATES_OFF, UPDATES_TELL, UPDATES_INSTALL = UPDATES_CHOICES = "off", "tell", "install"
 CONF_PHONES = "phones"      # ["mobile_app_..."]: the notify actions that alerts are sent to
+CONF_NEW = "new"            # in the entry's data, not its options: it was never set up yet
 CONF_SENSORS = "sensors"    # {a temperature sensor's entity ID: what it measures, one of:}
 SENSOR_ROOM, SENSOR_FRIDGE, SENSOR_FREEZER, SENSOR_NONE = SENSOR_KINDS = "room", "fridge", "freezer", "none"   # none: not shown
 

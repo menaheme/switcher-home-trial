@@ -205,6 +205,8 @@ async def main():
         await until("the start", ha.running)
         await ha.add(SWITCHER)
         await ha.add(PRODUCT)
+        first = (await ha.ws(type="frontend/get_system_data", key="core"))["value"] or {}
+        check("Home Assistant opens with the home page", first.get("default_panel"), "switcher-home")
         await until("the AC switches", acs.find, 30)
         check("a switch for each AC that can be controlled", sorted(acs.switch), sorted(USABLE))
         await repairs(ha, "a repair issue for each AC that can't")
@@ -231,6 +233,7 @@ async def main():
 
         await ha.call("select.select_option", acs.season, option="heat")
         check("no errors in the log", await ha.errors(), [])
+        await ha.ws(type="frontend/set_system_data", key="core", value={"kept": "yes"})    # someone goes back to its own page
         await ha.restart()
         await until("the AC switches after a restart", acs.find, 60)
         await cared_after_a_restart(ha)
@@ -1092,6 +1095,7 @@ async def removed(ha):
     async def core():
         return (await ha.ws(type="frontend/get_system_data", key="core"))["value"]
 
+    check("whoever went back to Home Assistant's own first page keeps it", await core(), {"kept": "yes"})
     await first_page("switcher-home")
     await ha.ws(type="config_entries/disable", entry_id=entry, disabled_by="user")
     await panels(ha, False, "they go when the integration is disabled")

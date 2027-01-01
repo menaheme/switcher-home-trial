@@ -18,9 +18,11 @@ from .const import CONF_SENSORS, DOMAIN
 _LOGGER = logging.getLogger(__name__)
 DAYS_AHEAD = 400   # so the next day of each kind is always in it
 
+HOME = "switcher-home"
+
 # path: (its element, its file, its icon, only for administrators, its titles)
 PAGES = {
-    "switcher-home": ("switcher-home-trial-home", "home.js", "mdi:home-lightning-bolt-outline", False, {"he": "הבית", "en": "Home"}),
+    HOME: ("switcher-home-trial-home", "home.js", "mdi:home-lightning-bolt-outline", False, {"he": "הבית", "en": "Home"}),
     "switcher-home-timings": ("switcher-home-trial-timings", "timings.js", "mdi:calendar-clock", False, {"he": "תזמונים", "en": "Timings"}),
     "switcher-home-setup": ("switcher-home-trial-setup", "setup.js", "mdi:home-edit-outline", True, {"he": "הגדרת הבית", "en": "Home setup"}),
 }
@@ -46,18 +48,32 @@ def async_hide(hass: HomeAssistant) -> None:
         frontend.async_remove_panel(hass, path, warn_if_unknown=False)
 
 
-async def async_forget_first(hass: HomeAssistant) -> None:
-    """Home Assistant opens with its own page again, if the setup page chose one of these (setup-first.js). Without that
-    everyone would get a page that isn't there. How it is kept is Home Assistant's own matter: if that changes, only this fails."""
+async def async_choose_first(hass: HomeAssistant) -> None:
+    """Home Assistant opens with the home page, for everyone who didn't choose a page. One that was already chosen for everyone stays."""
     try:
-        from homeassistant.components.frontend.storage import async_system_store
+        store, settings = await _settings_of_all(hass)
+        if not settings.get("default_panel"):
+            await store.async_set_item("core", {**settings, "default_panel": HOME})
+    except Exception:
+        _LOGGER.exception("The home page didn't become the first page. It can be chosen on the setup page")
 
-        store = await async_system_store(hass)
-        settings = store.data.get("core") or {}
+
+async def async_forget_first(hass: HomeAssistant) -> None:
+    """Home Assistant opens with its own page again, if it opened with one of these. Without that everyone would get a page that isn't there."""
+    try:
+        store, settings = await _settings_of_all(hass)
         if settings.get("default_panel") in PAGES:
             await store.async_set_item("core", {key: value for key, value in settings.items() if key != "default_panel"})
     except Exception:
         _LOGGER.exception("Home Assistant may still open with a page of this integration. Choose another one in its dashboards' settings")
+
+
+async def _settings_of_all(hass):
+    """Where the first page is kept is Home Assistant's own matter: if that changes, only the two above fail."""
+    from homeassistant.components.frontend.storage import async_system_store
+
+    store = await async_system_store(hass)
+    return store, store.data.get("core") or {}
 
 
 @websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/home"})

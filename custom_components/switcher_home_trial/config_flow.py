@@ -11,7 +11,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, selector
 
 from . import ac_settings
-from .const import BOILER_MINUTES, CONF_ACS, CONF_BOILERS, DOMAIN, SWITCHER
+from .const import BOILER_MINUTES, CONF_ACS, CONF_BOILERS, CONF_NEW, DOMAIN, SWITCHER
 from .names import shown_name
 
 CONF_AC = "ac"
@@ -23,7 +23,7 @@ class Flow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         if user_input is None:
             return self.async_show_form(step_id="user")
-        return self.async_create_entry(title="Switcher home (trial)", data={})
+        return self.async_create_entry(title="Switcher home (trial)", data={CONF_NEW: True})
 
     @staticmethod
     @callback

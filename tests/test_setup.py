@@ -443,18 +443,54 @@ class Setup(browser.PageTest):
         self.seen("עוד לא הושלם: מכשירים, חדרים, מזגנים, קבוצות, תזמונים, מעבר, התראות")
         self.assertIn("guide.he.md", self.at("guide").get_attribute("href"))
 
-    SCHEDULE = """FakeHA.schedules = [['1', 'Evening', 'light.garden_all', true], ['2', 'Study', 'light.study_lamp', false]].map(([schedule_id, name, entity_id, enabled]) => (
-        { schedule_id, name, enabled, listed: true, entity_id: `switch.schedule_${schedule_id}`, timeslots: [{ start: '20:00:00', actions: [{ service: 'light.turn_on', entity_id }] }] }));"""
+    SCHEDULE = """FakeHA.seed([['1', 'Evening', 'light.garden_all', true], ['2', 'Study', 'light.study_lamp', false]].map(([schedule_id, name, entity_id, enabled]) => (
+        { schedule_id, name, enabled, entity_id: `switch.schedule_${schedule_id}`, timeslots: [{ start: '20:00:00', actions: [{ service: 'light.turn_on', entity_id }] }] })));"""
 
     def test_timings(self):
         self.show(homes.lights_only("en"), "timings", before=self.SCHEDULE)
-        self.assertIn("Evening", self.row("garden_path").inner_text())   # by its group
-        self.assertIn("1 timing", self.row("study_lamp").inner_text())
-        self.assertIn("No timing", self.row("spare").inner_text())
-        self.assertEqual(self.at("to-timings").get_attribute("href"), "/switcher-home-timings")
-        self.assertEqual(self.at("none-needed").count(), 0)
+        self.assertIn("On 20:00", self.row("s-1").inner_text())
+        self.assertEqual(self.page.locator("[data-row^='s-']").count(), 2)      # each once, and no list of devices
+        self.assertEqual([self.at(i).count() for i in ("none-needed", "today")], [0, 0])
         self.assertIn("timings", self.done())
+        self.fits()
         self.shot("setup-timings-en")
+
+    def test_a_timing_is_added_in_the_setup(self):
+        self.show(homes.lights_only("he"), "timings")
+        self.at("none-needed").wait_for()
+        self.assertNotIn("timings", self.done())
+        self.tap("add")
+        self.at("device").select_option("light.garden_all")
+        self.at("time-0").fill("20:00")
+        self.at("name").fill("ער")
+        self.at("name").focus()
+        self.js("() => { FakeHA.faults['backup/config/info'] = 'x'; document.querySelector('switcher-home-trial-setup').askAll(); }")
+        self.go("live")
+        self.go("timings")                                                       # what the setup page redraws, and another step, leave the form as it is
+        self.assertEqual((self.at("time-0").input_value(), self.at("name").input_value()), ("20:00", "ער"))
+        self.shot("setup-timings-add-he")
+        self.fits()
+        self.at("name").focus()
+        self.page.keyboard.press("End")
+        self.page.keyboard.type("ב")
+        self.js("() => { const page = document.querySelector('switcher-home-trial-setup'); page.shown = ''; page.draw(); }")
+        self.page.keyboard.type("!")
+        self.assertEqual(self.at("name").input_value(), "ערב!")
+        self.tap("save")
+        self.page.locator("[data-row^='s-']").wait_for()
+        self.until("() => FakeHA.schedules.length === 1")
+        self.at("none-needed").wait_for(state="detached")                        # the setup page knows at once
+        self.assertIn("timings", self.done())
+        self.shot("setup-timings-he")
+
+    def test_timings_that_can_not_be_read(self):
+        self.show(homes.lights_only("en"), "timings", before=f"{self.SCHEDULE} FakeHA.faults.scheduler = 'Not now'")
+        self.seen("Not now")
+        self.assertEqual(self.at("none-needed").count(), 0)
+        self.js("() => { FakeHA.faults = {}; }")
+        self.tap("again")
+        self.row("s-1").wait_for()
+        self.assertIn("timings", self.done())
 
     def test_no_timings_needed(self):
         self.show(homes.one_light("en"), "timings")

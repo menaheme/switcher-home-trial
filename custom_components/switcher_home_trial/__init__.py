@@ -16,7 +16,7 @@ from homeassistant.loader import async_get_integration
 
 from . import ac_commands, ac_settings, panels, setup_page
 from .care import Care, async_forget as async_forget_care, async_setup as async_setup_care
-from .const import DOMAIN, HAS_SETTINGS, SERVICE_TURN_ON_WITH
+from .const import CONF_NEW, DOMAIN, HAS_SETTINGS, SERVICE_TURN_ON_WITH
 from .days import Days, async_forget as async_forget_days
 from .remote import async_setup as async_setup_remote
 
@@ -69,6 +69,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     add_extra_js_url(hass, cards)
     entry.async_on_unload(lambda: remove_extra_js_url(hass, cards))
     await panels.async_show(hass, files)
+    if CONF_NEW in entry.data:   # only once: whoever goes back to another first page keeps it
+        await panels.async_choose_first(hass)
+        hass.config_entries.async_update_entry(entry, data={})
     entry.runtime_data.care.async_start()
     return True
 

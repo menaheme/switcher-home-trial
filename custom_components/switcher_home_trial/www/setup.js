@@ -13,6 +13,7 @@ import { createGroup, hide, ownerOf, putInRoom, removeGroup, roomNamed, schedule
 import { REMOTE_TEXT, withRemote } from "./setup-remote.js";
 import { VOICE_TEXT, withVoice } from "./setup-voice.js";
 import { entitiesOf } from "./timing-model.js";
+import "./timings.js";   // the card with the list
 
 const STEPS = ["check", "devices", "names", "acs", "groups", "days", "timings", "live", "care", "remote"];
 const KINDS = ["light", "ac", "boiler", "plug", "cover"];
@@ -22,7 +23,6 @@ const AC_REST_MS = 60000;          // from off to on again
 const YEAR_MS = 365 * 86400000;
 const SEEN = `${PRODUCT}-setup-step`;
 const PRODUCT_LINK = `/config/integrations/integration/${PRODUCT}`;
-const TIMINGS_LINK = "/switcher-home-timings";   // panels.py
 
 const TEXT = {
   he: {
@@ -77,8 +77,8 @@ const TEXT = {
     holidays: "החגים בשנה הקרובה", noHolidays: "אין חגים ביומן.", calendar: "ליומן",
     calendarHelp: "אפשר להוסיף, לשנות או למחוק ימים ביומן \"חגים\". כל אירוע ביומן הזה הופך את הימים שלו לחג. אירוע חוזר לא נתמך: מוסיפים כל יום בנפרד.",
     daysMissing: "עוד לא מוכן. אם זה נשאר כך, פתחו את התוסף ובדקו שהישויות של \"שבת וחגים\" פעילות.", toProduct: "לתוסף",
-    timingsHelp: "פתחו את האפליקציה של Switcher, ועברו על התזמונים של כל מכשיר. כל תזמון שרוצים להשאיר מוסיפים כאן, בדף התזמונים.",
-    timings: (n) => (n === 1 ? "תזמון אחד" : `${n} תזמונים`), noTimings: "אין תזמון", toTimings: "לדף התזמונים",
+    timingsHelp: "פתחו את האפליקציה של Switcher, ועברו על התזמונים של כל מכשיר. כל תזמון שרוצים להשאיר מוסיפים לרשימה הזאת. היא נמצאת גם בדף \"תזמונים\" בתפריט.",
+    timings: (n) => (n === 1 ? "תזמון אחד" : `${n} תזמונים`), noTimings: "אין תזמון",
     noneNeeded: "לא צריך תזמונים בבית הזה", noneChosen: "בחרתם שלא צריך תזמונים.", needScheduler: "קודם צריך להתקין את רכיב התזמונים.", toCheck: "לבדיקה",
     liveHelp: "כדי ששום מכשיר לא יופעל פעמיים: כבו באפליקציה של Switcher את התזמונים של כל מכשיר, ואז סמנו אותו כאן. מכשיר בלי תזמון כאן לא יופעל לבד. את ההגבלה של זמן הדוד באפליקציה השאירו פעילה.",
     liveAsk: "התזמונים שלהם באפליקציה כבויים", allLive: "כולם כבויים", offHere: (n) => (n === 1 ? "אחד כבוי" : `${n} כבויים`),
@@ -141,8 +141,8 @@ const TEXT = {
     holidays: "Holidays in the coming year", noHolidays: "There are no holidays in the calendar.", calendar: "Open the calendar",
     calendarHelp: "Days can be added, changed and removed in the calendar \"Holidays\". Every event in that calendar makes its days a holiday. Repeating events aren't supported: add each day by itself.",
     daysMissing: "Not ready yet. If it stays like this, open the integration and check that the entities of \"Shabbat and holidays\" are enabled.", toProduct: "Open it",
-    timingsHelp: "Open the Switcher app, and go over each device's timings. Add every timing that you want to keep here, on the Timings page.",
-    timings: (n) => (n === 1 ? "1 timing" : `${n} timings`), noTimings: "No timing", toTimings: "To the Timings page",
+    timingsHelp: "Open the Switcher app, and go over each device's timings. Add every timing that you want to keep to this list. It is also on the \"Timings\" page, in the sidebar.",
+    timings: (n) => (n === 1 ? "1 timing" : `${n} timings`), noTimings: "No timing",
     noneNeeded: "This home needs no timings", noneChosen: "You chose that no timings are needed.", needScheduler: "The Scheduler has to be installed first.", toCheck: "To the check",
     liveHelp: "So that nothing is switched twice: turn off each device's timings in the Switcher app, and then tick it here. A device without a timing here won't be switched by itself. Leave the app's limit on how long the boiler stays on.",
     liveAsk: "Their timings in the app are off", allLive: "All of them are off", offHere: (n) => `${n} off`,
@@ -177,6 +177,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
   set hass(hass) {
     if (this._hass?.connected === false && hass.connected) this.depends = undefined;   // it may have been updated: ask again
     super.hass = hass;
+    if (this.card) this.card.hass = hass;
   }
 
   connectedCallback() { if (this._hass) { this.askAll(); this.askHolidays(); } }   // it may have been left for Home Assistant's settings, or its calendar
@@ -220,13 +221,10 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
   // `schedules`: undefined until there is an answer, and null when they can't be read
   async askSchedules() {
     let found = null;
-    this.problems.delete("timings");
     if (this.hasScheduler) {
       try {
         found = (await listAll(this._hass)).filter((s) => s.schedule_id && s.timeslots?.length);
-      } catch (e) {
-        this.problems.set("timings", this.why(e));
-      }
+      } catch { /* the list in the timings step says why */ }
     }
     this.schedules = found;
     this.draw();
@@ -898,24 +896,29 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     this.draw();
   }
 
+  // The same list as on the timings page. It is kept outside what draw() replaces, and shown through a slot, so what is open in it stays
+  timingsCard() {
+    if (!this.card) {
+      this.card = el("switcher-home-trial-schedule", { slot: "timings" });
+      this.card.setConfig({ today: false });
+      this.card.addEventListener("timings-read", () => {
+        if (!this.card.schedules) return;
+        this.schedules = this.card.schedules;
+        this.draw();
+      });
+      this.append(this.card);
+      this.card.hass = this._hass;
+    }
+    return el("slot", { name: "timings" });
+  }
+
   timingsStep() {
     const t = this.t, soft = (text) => el("p", { className: "soft", textContent: text }), declined = this.known.skipped.includes("timings");
     if (!this.hasScheduler) return [el("p", { textContent: t.needScheduler }), el("div", {}, this.button("to-check", t.toCheck, () => this.go("check")))];
-    const open = this.link(TIMINGS_LINK, t.toTimings);
-    open.dataset.id = "to-timings";
-    const parts = [soft(t.timingsHelp), el("div", {}, open), ...this.problem("timings")];
-    if (this.problems.has("timings")) parts.push(el("div", {}, this.button("retry-timings", t.retry, () => this.askSchedules())));
-    else if (!this.schedules) parts.push(soft(t.loading));
-    else {
-      parts.push(this.section(null, this.controlled()[0].map((d) => {
-        const found = this.timingsOf(d.id);
-        return this.row(d.id, el("div", { className: "line" }, el("span", { className: "name", textContent: d.name }),
-          el("span", { className: "state", textContent: found.length ? t.timings(found.length) : t.noTimings })), ...(found.length ? [soft(found.map((s) => s.name).join(", "))] : []));
-      })));
-      if (!this.schedules.length) {
-        parts.push(...(declined ? [el("p", { className: "good", textContent: `✓ ${t.noneChosen}` })] : []), ...this.problem("none-needed"),
-          el("div", {}, this.button("none-needed", declined ? t.cancel : t.noneNeeded, () => this.run("none-needed", () => this.decline("timings", !declined)), { busy: this.working.has("none-needed") })));
-      }
+    const parts = [soft(t.timingsHelp), this.timingsCard()];
+    if (this.schedules && !this.schedules.length) {
+      parts.push(...(declined ? [el("p", { className: "good", textContent: `✓ ${t.noneChosen}` })] : []), ...this.problem("none-needed"),
+        el("div", {}, this.button("none-needed", declined ? t.cancel : t.noneNeeded, () => this.run("none-needed", () => this.decline("timings", !declined)), { busy: this.working.has("none-needed") })));
     }
     return parts;
   }

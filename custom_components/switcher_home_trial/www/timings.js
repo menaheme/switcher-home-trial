@@ -1,5 +1,5 @@
 // The timings page (in the sidebar), and the same list as a card. Shows the Scheduler's schedules by day: every day, Shabbat,
-// holidays. Adds, changes, deletes and switches them. Nothing about a home is written here.
+// holidays. Adds, changes, deletes and switches them. Nothing about a home is written here. The setup page's step has the card too.
 //
 // A schedule that this page can't show whole in its form is only listed, and can be turned on and off.
 // Whatever would make the Scheduler act at once (see schedules.js) is asked about first.
@@ -69,13 +69,19 @@ class Timings extends LivePage {
 
   watched() { return [...(this.schedules || []).map((s) => s.entity_id), ...this.items.flatMap((i) => (/^ac/.test(i.kind) && i.entity ? [i.entity] : []))]; }
 
+  // Whoever holds the card (the setup page) hears that the list was read again
+  async load() {
+    await super.load();
+    this.dispatchEvent(new Event("timings-read"));
+  }
+
   why(e) { return super.why(e) + (e?.left ? `. ${this.t.left(e.left)}` : ""); }
 
   build() {
     const t = this.t, page = el("div", { className: "page" }, ...(this.constructor.page ? this.header(t.title) : []));
     if (!this.hasScheduler) page.append(...this.alert(t.noScheduler));
     else if (this.form) page.append(...this.editor());
-    else page.append(...this.today(), ...this.problem("known"), ...this.problem("schedules"), ...this.list());
+    else page.append(...(this.config?.today === false ? [] : this.today()), ...this.problem("known"), ...this.problem("schedules"), ...this.list());
     return page;
   }
 
