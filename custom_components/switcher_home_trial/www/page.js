@@ -153,6 +153,7 @@ export const PAGE_STYLE = `${STYLE}
   label { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--secondary-text-color); }
   label + label { margin-top: 8px; }
   .fields label { margin: 0; }
+  .fields .wide { grid-column: 1 / -1; }
   label.tick { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-size: 15px; color: inherit; cursor: pointer; }
   .tick input { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
   .bad { color: var(--error-color, #b42318); }

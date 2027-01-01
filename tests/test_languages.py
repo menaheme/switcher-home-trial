@@ -270,6 +270,17 @@ class SecondNames(browser.PageTest):
             self.page.locator(SETUP).get_by_text("Avocado AC").first.wait_for()
             self.assertEqual(self.page.locator(SETUP).get_by_text("מזגן אבוקדו").count(), 0)
 
+    def test_of_a_device_with_a_code_name(self):
+        home = homes.one_light("he")
+        home.device("avocado", "Switcher Light SL01", "study", "Switcher Light_0000")
+        home.entity("light.avocado", "switcher_kis", "off", "אור אבוקדו", device="avocado")
+        self.open(home)
+        self.js("tag => { FakeHA.known.names = { 'light.avocado': 'Avocado light' }; FakeHA.mount(tag); }", SETUP)
+        self.page.locator(f"{SETUP} h2.step").wait_for()
+        self.at("step-devices").click()
+        self.page.locator(SETUP).get_by_text("Switcher Light_0000").first.wait_for()
+        self.assertEqual(self.page.locator(SETUP).get_by_text("Avocado light").count(), 0)
+
     def test_the_names_themselves_stay(self):
         self.start()
         self.at("second-light.garden_path").fill("Pathway")

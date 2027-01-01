@@ -43,6 +43,7 @@ const DEVICES = rows([
   ["שעון|שעון", "clock"],
   ["מקרר|מקרר", "fridge|refrigerator"],
   ["מקפיא|מקפיא|פריזר", "freezer"],
+  ["דיפריז|דיפריז|דיפ פריז", "deep freezer|deep freeze"],
   ["מדחום|מדחום", "thermometer"],
   ["חיישן|חיישן", "sensor"],
   ["פלטה|פלטת", "hot plate"],
@@ -267,7 +268,7 @@ export function translate(text, toHebrew) {
 export function inLanguage(hass, name, second) {
   const toHebrew = isHebrew(hass);
   if (!name || isIn(name, toHebrew)) return name;
-  return second || translate(name, toHebrew) || name;
+  return (second && isIn(second, toHebrew) && second) || translate(name, toHebrew) || name;   // a device's code name and its second name may both be English
 }
 
 export const inParts = (hass, text, names) => (text ? partsOf(text, isHebrew(hass)).map(([was, to]) => names?.get(was) ?? to ?? was).join("") : text);

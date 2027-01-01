@@ -745,7 +745,7 @@ class SetupPage extends withRemote(withCare(withFirst(withVoice(Page)))) {
     if (hebrew === null) return [];
     const field = this.input(`second-${id}`, saved, draft, onInput, { placeholder: translate(name, hebrew) || "", dir: "auto" });
     if (label) field.setAttribute("aria-label", `${label}: ${this.t.secondName(hebrew)}`);
-    return [el("label", {}, label || this.t.secondName(hebrew), field)];
+    return [el("label", { className: "wide" }, label || this.t.secondName(hebrew), field)];
   }
 
   secondOfDevice(id, owner, draft) {
