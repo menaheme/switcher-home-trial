@@ -601,7 +601,7 @@ class Setup(browser.PageTest):
     def test_what_the_guard_does_and_found(self):
         for language, says in (("en", ["Next time: from Fri, Mar 12, 17:29 to Sat, Mar 13, 18:07", "It keeps: Lamp", "two timings ask for opposite things: Morning, Evening",
                                        "was on instead of off", "corrected 2 times"]),
-                               ("he", ["בפעם הבאה", "שומר על: ", "שני תזמונים מבקשים דברים הפוכים: Morning, Evening", "היה דולק במקום כבוי", "תוקן 2 פעמים"])):
+                               ("he", ["בפעם הבאה", "שומר על: ", "שני תזמונים מבקשים דברים הפוכים: בוקר, ערב", "היה דולק במקום כבוי", "תוקן 2 פעמים"])):
             with self.subTest(language):
                 home = homes.lights_only(language)
                 self.care(home, """Object.assign(guard, { start: "2027-03-12T15:29:00+00:00", end: "2027-03-13T16:07:00+00:00", kept: ["light.study_lamp"],

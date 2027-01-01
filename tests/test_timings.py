@@ -319,11 +319,11 @@ class Page(browser.PageTest):
 
     def test_every_card_opens_its_schedule(self):
         """With its button, and with a tap on its bar; also one of every week that is listed under Shabbat"""
-        for language in ("en", "he"):
+        for language, called in (("en", ("Lamp", "All lamps", "Avocado", "Shabbat", "Holiday")), ("he", ("מנורה", "כל המנורות", "Avocado", "שבת", "חג"))):
             self.show(homes.big(language),
                       {"name": "Lamp", "timeslots": [slot("07:00:00", entity_id="light.attic_lamp")]},
-                      {"name": "All", "timeslots": [slot("08:00:00", entity_id="light.all_lamps")]},
-                      {"name": "Rain", "timeslots": [slot("08:00:00", "switch.turn_on", "switch.iron", conditions=[when("binary_sensor.rain")])]},
+                      {"name": "All lamps", "timeslots": [slot("08:00:00", entity_id="light.all_lamps")]},
+                      {"name": "Avocado", "timeslots": [slot("08:00:00", "switch.turn_on", "switch.iron", conditions=[when("binary_sensor.rain")])]},
                       {"name": "Shabbat", "timeslots": [slot("11:00:00", entity_id="light.attic_lamp", conditions=[when(DAY, "shabbat")])]},
                       {"name": "Holiday", "timeslots": [slot("11:00:00", "switch.turn_on", "switch.upper_acs", conditions=[when(DAY, "holiday")])]})
             for tab, cards in (("week", 3), ("shabbat", 5), ("holiday", 5)):
@@ -336,7 +336,7 @@ class Page(browser.PageTest):
                         for part in (self.at(card), self.page.locator(".item", has=self.at(card)).locator(".track")):
                             part.click()
                             shown = self.at("name").input_value() if self.at("name").count() else self.page.locator("h2.step + p").inner_text()
-                            self.assertEqual(shown, {"000001": "Lamp", "000002": "All", "000003": "Rain", "000004": "Shabbat", "000005": "Holiday"}[number])
+                            self.assertEqual(shown, called[int(number) - 1])
                             self.at("cancel").click()
                             self.assertEqual(self.focused(), card)
 
@@ -361,7 +361,7 @@ class Page(browser.PageTest):
         lamp = lambda name, entity="light.study_lamp", **more: {"name": name, "timeslots": [slot("07:00:00", entity_id=entity)], **more}   # noqa: E731
         for language, names in (("en", {"Lamp": None, "Lamp · Every day": None, "Lamp · Every day 07:00 (2)": None, "Lamp – יומי": None, "Lamp – reading": "reading", "Lamp (reading)": "reading",
                                         "Lamp · Study · Sun–Thu, not on Shabbat and holidays": None, "Morning: Lamp": "Morning", "Lampshade": "Lampshade", "Good morning": "Good morning"}),
-                                ("he", {"מנורה – יומי": None, "מנורה · א׳–ה׳, לא בשבת וחג": None, "מנורה – ערב": "ערב", "מנורה (ערב)": "ערב", "Lamp · Every day": "Lamp", "חדר עבודה: קריאה": "קריאה"})):
+                                ("he", {"מנורה – יומי": None, "מנורה · א׳–ה׳, לא בשבת וחג": None, "מנורה – ערב": "ערב", "מנורה (ערב)": "ערב", "Lamp · Every day": None, "חדר עבודה: קריאה": "קריאה"})):
             self.show(homes.one_light(language), *map(lamp, names))
             for n, (name, more) in enumerate(names.items(), 1):
                 with self.subTest(name):
@@ -420,7 +420,7 @@ class Page(browser.PageTest):
         self.assertEqual([self.row(f"s-00000{n}").locator("b").inner_text() for n in (1, 2)], ["Upper ACs", "Garden AC, Attic AC"])
 
     def test_the_coming_holidays(self):
-        for language, texts in (("en", ("Passover", "Thu, April 22, 2027")), ("he", ("Passover", "22 באפריל 2027"))):
+        for language, texts in (("en", ("Passover", "Thu, April 22, 2027")), ("he", ("פסח", "22 באפריל 2027"))):
             with self.subTest(language):
                 self.show(homes.one_light(language))
                 self.js("() => { FakeHA.faults.calendar = 'broken'; }")
