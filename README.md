@@ -39,10 +39,11 @@ Breeze ACs: switches for the ACs and the boiler, a page with the home's devices 
 - **It knows Shabbat, holidays and their eves,** as they are kept in Israel. The holidays are computed, so they don't run out and nothing is
   downloaded. They are in a calendar where you can add, change and remove days. There is a sensor for each kind of day, for automations,
   and one choice of what today is, for a day the calendar doesn't know.
-- **A home page**, "Home" in the sidebar, for everyone who can log in: lights, ACs, groups and other Switcher devices, by Home Assistant's
-  areas. A device opens its settings, its timings and its last changes. A room's thermometer is shown next to the room's name and as its
-  AC's room temperature; fridges and freezers are listed too. One that is too warm, or has a low battery, is marked, and a tap opens its
-  history.
+- **A home page**, "Home" in the sidebar, for everyone who can log in. Groups come first, each with the names of what is on in it, then the
+  rest by type; or everything by room, as Home Assistant's areas are. Each AC is a tile with its room's temperature. A device opens its
+  settings, its timings and its last changes, and an AC opens with what will be sent to it already chosen. A switch says when a command is
+  on its way, done or failed, and offers to try again. A room's thermometer is used as its AC's room temperature; fridges and freezers are
+  listed too. One that is too warm, or has a low battery, is marked, and a tap opens its history.
 - **A timings page**, "Timings" in the sidebar, also for everyone: adds, changes, deletes and switches schedules of the
   [Scheduler component](https://github.com/nielsfaber/scheduler-component). Each one is a card: what it switches, what it does next, its
   hours on a bar from midnight to midnight, and which devices of a group are on now. A tap opens it. They can run on days of the week, or

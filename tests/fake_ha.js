@@ -153,7 +153,7 @@ window.FakeHA = (() => {
     if (F.faults[type]) return Promise.reject({ code: "unknown_error", message: F.faults[type] });
     const rename = (id, name) => attribute(id, "friendly_name", name);
     switch (type) {
-      case "switcher_home_trial/home": return Promise.resolve(copy({ version: F.version, acs: F.acs || remotes(), days: F.days, sensors: F.care.sensors, names: F.known.names, rooms: F.known.rooms }));
+      case "switcher_home_trial/home": return Promise.resolve(copy({ version: F.version, acs: F.acs || remotes(), seasonal: F.seasonal || {}, days: F.days, sensors: F.care.sensors, names: F.known.names, rooms: F.known.rooms }));
       case "logbook/get_events": return Promise.resolve(copy(F.logbook.filter((e) => data.entity_ids.includes(e.entity_id))));
       case "backup/config/info": return Promise.resolve({ config: { schedule: { recurrence: F.backup } } });
       case "config/area_registry/list": return Promise.resolve(Object.values(w.areas));

@@ -141,9 +141,14 @@ class Pages(browser.PageTest):
         def check(language, home):
             self.show(HOME, home, language)
             self.page.locator(".item").first.wait_for()
-            self.one_language(language, "home")
-            self.shot(f"language-home-{language}")
-            for entity_id in ("light.attic_lamp", "light.all_lamps", "climate.garden_ac", "switch.heater", "switch.iron", "cover.shade", "switch.upper_acs"):
+            for by in ("room", "type"):
+                self.at(f"by-{by}").click()
+                self.one_language(language, f"home by {by}")
+                self.shot(f"language-home-by-{by}-{language}")
+            self.at("by-room").click()      # a lamp that is in a group has its own row there
+            for entity_id in ("light.attic_lamp", "climate.garden_ac", "switch.heater", "switch.iron", "cover.shade", "light.all_lamps", "switch.upper_acs"):
+                if entity_id == "light.all_lamps":
+                    self.at("by-type").click()
                 self.page.locator(f"[data-row='{entity_id}'] button").first.click()
                 self.page.locator(".sheet").wait_for()
                 self.page.wait_for_timeout(300)
@@ -253,6 +258,7 @@ class SecondNames(browser.PageTest):
         self.saved()
         self.assertEqual(self.known(), [{"light.garden_path": "Pathway"}, {"garden": "Back garden"}])
         self.js("tag => FakeHA.mount(tag)", HOME)
+        self.page.locator(HOME).locator("[data-id=by-room]").click()
         self.page.locator(HOME).get_by_text("Pathway").first.wait_for()
         self.page.locator(HOME).get_by_text("Back garden").first.wait_for()
 

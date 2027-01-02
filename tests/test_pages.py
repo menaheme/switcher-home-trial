@@ -27,7 +27,11 @@ class Pages(browser.PageTest):
         return self.page.locator(f"[data-id='{entity_id}']")
 
     def state(self, entity_id):
-        return self.page.locator(f"[data-item='{entity_id}'] .state").inner_text()
+        """What is said about it. Of a light that is connected, nothing: its switch shows it"""
+        return " ".join(self.page.locator(f"[data-item='{entity_id}'] .state").all_inner_texts())
+
+    def wait(self, seconds):
+        self.page.clock.run_for(seconds * SECONDS)
 
     def set(self, **states):
         """set(light__study_lamp="on")"""
@@ -47,14 +51,13 @@ class Pages(browser.PageTest):
         self.assertEqual(self.seen(), {"Study": ["light.study_lamp"]})   # no empty sections, no groups
 
     def test_lights_only(self):
-        for language, garden, study, no_room in (("he", "גינה", "חדר עבודה", "ללא חדר"), ("en", "Garden", "Study", "No room")):
+        for language, groups, garden, study, no_room in (("he", "קבוצות", "גינה", "חדר עבודה", "ללא חדר"), ("en", "Groups", "Garden", "Study", "No room")):
             with self.subTest(language):
                 self.show(homes.lights_only(language))
                 seen = self.seen()
                 self.assertEqual({k: sorted(v) for k, v in seen.items()}, {
-                    study: ["light.study_lamp"], garden: ["light.garden_all", "light.garden_path", "light.garden_wall"], no_room: ["light.spare"]})
-                self.assertEqual(seen[garden][0], "light.garden_all")   # the group first
-                self.assertEqual(list(seen), [study, garden, no_room])
+                    groups: ["light.garden_all"], study: ["light.study_lamp"], garden: ["light.garden_path", "light.garden_wall"], no_room: ["light.spare"]})
+                self.assertEqual(list(seen), [groups, study, garden, no_room])
                 self.shot(f"lights-{language}")
 
     def test_big_home(self):
@@ -64,11 +67,11 @@ class Pages(browser.PageTest):
                 self.show(home)
                 seen = self.seen()
                 name = {area: home.t(he, en) for area, he, en in homes.ROOMS}
-                self.assertEqual(len(seen), 11)   # 10 rooms and "whole home"
-                self.assertEqual(sorted(seen[home.t("כל הבית", "Whole home")]), ["light.all_lamps", "switch.lower_acs", "switch.upper_acs"])
-                self.assertEqual(seen[name["cellar"]], ["light.cellar_lamp", "climate.cellar_ac", "switch.heater"])
-                self.assertEqual(seen[name["laundry"]], ["light.laundry_lamp", "climate.laundry_ac", "switch.iron"])
-                self.assertEqual(seen[name["studio"]], ["light.studio_lamp", "climate.studio_ac", "cover.shade"])
+                self.assertEqual(list(seen), [home.t("קבוצות", "Groups"), *name.values()])
+                self.assertEqual(seen[home.t("קבוצות", "Groups")], ["light.all_lamps", "switch.lower_acs", "switch.upper_acs"])
+                self.assertEqual(seen[name["cellar"]], ["climate.cellar_ac", "light.cellar_lamp", "switch.heater"])
+                self.assertEqual(seen[name["laundry"]], ["climate.laundry_ac", "light.laundry_lamp", "switch.iron"])
+                self.assertEqual(seen[name["studio"]], ["climate.studio_ac", "light.studio_lamp", "cover.shade"])
                 self.assertIn("light.shade_spot", seen[name["library"]])
                 shown = [i for ids in seen.values() for i in ids]
                 self.assertEqual(len(shown), len(set(shown)))
@@ -84,10 +87,12 @@ class Pages(browser.PageTest):
 
     def test_a_tap_never_uses_climate(self):
         self.show(homes.big("en"))
-        self.assertEqual(self.state("climate.cellar_ac"), "On · cooling 23° · room 26°")
-        for entity_id in ("light.attic_lamp", "climate.cellar_ac", "climate.attic_ac", "switch.upper_acs", "switch.heater", "cover.shade"):
-            self.row(entity_id).click()
-            self.assertEqual(self.state(entity_id), "Sending…")
+        self.assertEqual(self.state("climate.cellar_ac"), "Cool 23° · fan low")
+        for entity_id, says in (("light.attic_lamp", "Turning off…"), ("climate.cellar_ac", "Turning off…"), ("climate.attic_ac", "Turning on…"),
+                                ("switch.upper_acs", "Turning off… 2 of 3"), ("switch.heater", "Turning on…"), ("cover.shade", "Opening…")):     # of the group, two are off already
+            self.row(entity_id.replace("cover.", "up-cover.")).click()
+            self.wait(1)
+            self.assertEqual(self.state(entity_id), says)
         self.assertEqual(self.calls(), [
             ["light.turn_off", {"entity_id": "light.attic_lamp"}], ["switch.turn_off", {"entity_id": "switch.cellar_ac"}],
             ["switch.turn_on", {"entity_id": "switch.attic_ac"}], ["switch.turn_off", {"entity_id": "switch.upper_acs"}],   # partly on
@@ -104,6 +109,8 @@ class Pages(browser.PageTest):
         self.show(homes.one_light("en"))
         self.row("light.study_lamp").click()
         self.row("light.study_lamp").click()
+        self.wait(1)
+        self.row("light.study_lamp").click()
         self.assertEqual(len(self.calls()), 1)
 
     def test_the_keyboard_keeps_its_place(self):
@@ -111,18 +118,19 @@ class Pages(browser.PageTest):
         self.row("light.study_lamp").focus()
         focused = "tag => document.querySelector(tag).shadowRoot.activeElement?.dataset.id"
         self.page.keyboard.press("Enter")
-        self.assertEqual(self.state("light.study_lamp"), "Sending…")
+        self.wait(1)
+        self.assertEqual(self.state("light.study_lamp"), "Turning on…")
         self.assertEqual(self.js(focused, CARD), "light.study_lamp")
         self.set(light__study_lamp="on")
-        self.assertEqual((self.state("light.study_lamp"), self.js(focused, CARD)), ("On", "light.study_lamp"))
+        self.assertEqual((self.state("light.study_lamp"), self.js(focused, CARD)), ("Turned on ✓", "light.study_lamp"))
 
     def test_an_ac_that_is_not_set_up_is_shown_but_not_switched(self):
         self.show(homes.big("en"))
         self.assertTrue(self.row("climate.study_ac").is_disabled())
-        self.assertEqual(self.state("climate.study_ac"), "Not set up yet · room 26°")
+        self.assertEqual(self.state("climate.study_ac"), "Not set up yet")
 
     def test_the_season(self):
-        for language, cooling, heating in (("he", "קירור", "חימום"), ("en", "Cooling", "Heating")):
+        for language, cooling, heating in (("he", "קירור", "חימום"), ("en", "Cool", "Heat")):
             with self.subTest(language):
                 self.show(homes.big(language))
                 cool, heat = self.row("season-cool"), self.row("season-heat")
@@ -149,37 +157,69 @@ class Pages(browser.PageTest):
 
     def test_done_late_and_failed(self):
         self.show(homes.big("en"))
-        self.row("light.cellar_lamp").click()
+        switch = self.row("light.cellar_lamp")
+        looks = lambda: (self.state("light.cellar_lamp"), switch.get_attribute("aria-checked"), switch.get_attribute("aria-busy"), "wait" in switch.get_attribute("class"))   # noqa: E731
+        switch.click()
+        self.wait(1)
+        self.assertEqual(looks(), ("Turning on…", "false", "true", True))      # a turning circle
         self.set(light__cellar_lamp="on")
-        self.assertEqual(self.state("light.cellar_lamp"), "On")
-        self.page.clock.run_for(7 * SECONDS)
-        self.row("light.cellar_lamp").click()
-        self.page.clock.run_for(5 * SECONDS)
-        self.assertEqual(self.state("light.cellar_lamp"), "Sending…")   # the first tap's time limit doesn't end the second
+        self.assertEqual(looks()[:2], ("Turned on ✓", "true"))
+        self.wait(3)
+        self.assertEqual(looks(), ("", "true", None, False))
+        self.wait(4)
+        switch.click()
+        self.wait(5)
+        self.assertEqual(looks()[0], "Turning off…")   # the first tap's time limit doesn't end the second
         self.set(light__cellar_lamp="off")
-        self.assertEqual(self.state("light.cellar_lamp"), "Off")
+        self.assertEqual(looks()[0], "Turned off ✓")
 
         self.row("climate.attic_ac").click()
-        self.page.clock.run_for(18 * SECONDS)
-        self.assertEqual(self.state("climate.attic_ac"), "Sending…")
-        self.page.clock.run_for(3 * SECONDS)
-        self.assertEqual(self.state("climate.attic_ac"), "No response")
+        self.wait(18)
+        self.assertEqual(self.state("climate.attic_ac"), "Turning on…")
+        self.wait(3)
+        self.assertEqual(self.state("climate.attic_ac"), "Didn't turn on · no response from the device")
         self.assertTrue(self.row("climate.attic_ac").is_enabled())
+        self.row("retry-climate.attic_ac").click()
+        self.assertEqual(self.calls()[-2:], [["switch.turn_on", {"entity_id": "switch.attic_ac"}]] * 2)
+        self.wait(21)
+        self.set(climate__attic_ac="cool")      # late, but it got there
+        self.assertEqual((self.state("climate.attic_ac").split(" ")[0], self.row("retry-climate.attic_ac").count()), ("Cool", 0))
 
         self.js("() => { FakeHA.faults.service = 'x'; }")
         self.row("light.garden_lamp").click()
-        self.assertEqual(self.state("light.garden_lamp"), "The command failed")
+        self.assertEqual(self.state("light.garden_lamp"), "Didn't turn on · the command failed")
+
+    def test_a_group_says_who_did_not_answer(self):
+        self.show(homes.big("en"))
+        looks = lambda: self.row("names-switch.upper_acs").locator("span").evaluate_all("all => all.map((s) => [s.textContent, s.className])")   # noqa: E731
+        self.assertEqual((self.state("switch.upper_acs"), looks()), ("1 of 3 on", [["Attic", ""], ["Cellar", "lit"], ["Garden", ""]]))
+        self.set(climate__cellar_ac="off")
+        self.row("switch.upper_acs").click()
+        self.wait(1)
+        self.assertEqual((self.state("switch.upper_acs"), looks()), ("Turning on… 0 of 3", [["Attic", "asked"], ["Cellar", "asked"], ["Garden", "asked"]]))
+        self.set(climate__attic_ac="cool", climate__garden_ac="cool")
+        self.assertEqual((self.state("switch.upper_acs"), looks()), ("Turning on… 2 of 3", [["Attic", "lit"], ["Cellar", "asked"], ["Garden", "lit"]]))
+        self.wait(41)
+        self.assertEqual((self.state("switch.upper_acs"), looks()), ("2 of 3 · Cellar didn't respond", [["Attic", "lit"], ["Cellar", "missed"], ["Garden", "lit"]]))
+        self.shot("home-group-missed-en")
+        self.row("retry-switch.upper_acs").click()
+        self.wait(1)
+        self.set(climate__cellar_ac="cool")
+        self.assertEqual(self.state("switch.upper_acs"), "All on ✓")
+        self.wait(3)
+        self.assertEqual(self.state("switch.upper_acs"), "All on")
 
     def test_a_group_with_a_disconnected_light(self):
         self.show(homes.lights_only("en"))
         self.set(light__garden_path="unavailable")
         self.assertEqual(self.state("light.garden_path"), "Not connected")
         self.assertTrue(self.row("light.garden_path").is_disabled())
-        self.assertEqual(self.state("light.garden_all"), "0 of 2")
+        self.assertEqual(self.state("light.garden_all"), "0 of 2 on")
         self.row("light.garden_all").click()   # nothing is on, so it turns on
         self.assertEqual(self.calls(), [["light.turn_on", {"entity_id": "light.garden_all"}]])
         self.set(light__garden_wall="on")      # all that can answer did
-        self.assertEqual(self.state("light.garden_all"), "1 of 2")
+        self.wait(3)
+        self.assertEqual(self.state("light.garden_all"), "1 of 2 on")
         self.set(light__garden_wall="unavailable")
         self.assertEqual(self.state("light.garden_all"), "Not connected")
 
